@@ -2,8 +2,12 @@ import Foundation
 
 @main
 enum Launch {
-    static func main() {
-        sample()
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--sample") {
+            sample()
+        } else {
+            MonitorApp.main()
+        }
     }
 
     static func sample() {
