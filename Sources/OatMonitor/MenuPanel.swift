@@ -6,6 +6,7 @@ struct MenuPanel: View {
     @ObservedObject var model: Monitor
     let expand: () -> Void
     let more: () -> Void
+    let dismiss: () -> Void
     let appearanceChanged: (Bool) -> Void
     @AppStorage("tech") private var tech = false
     @AppStorage("menuResource") private var resource: Resource = .memory
@@ -48,7 +49,7 @@ struct MenuPanel: View {
             }
             if let selection {
                 QuickDetail(app: selection.app, report: selection.report, target: selection.target,
-                            back: { self.selection = nil })
+                            back: { self.selection = nil }, dismiss: dismiss)
                     .id(selection.app.id)
             } else {
                 rankingPanel
@@ -339,6 +340,7 @@ private struct QuickDetail: View {
     let report: Report
     let target: NSRunningApplication?
     let back: () -> Void
+    let dismiss: () -> Void
     @State private var confirm = false
     @State private var notice = ""
 
@@ -371,7 +373,7 @@ private struct QuickDetail: View {
                         Button("取消") { confirm = false }.buttonStyle(CapsuleAction())
                     } else {
                         Button("前往") {
-                            if Monitor.matches(target, reading: app), target.activate(options: []) { back() }
+                            if Monitor.matches(target, reading: app), target.activate(options: []) { dismiss() }
                             else { notice = "未能切换到应用，请检查应用窗口。" }
                         }.buttonStyle(CapsuleAction())
                         Button("退出…") { confirm = true }.buttonStyle(CapsuleAction(primary: true))

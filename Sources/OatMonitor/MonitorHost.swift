@@ -4,12 +4,13 @@ import SwiftUI
 /// AppKit owns the single status item. Closing either presentation never
 /// destroys the sampling model or creates a second copy of it on reopen.
 @MainActor
-final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Monitor()
     private let login = LoginItem()
     private(set) var item: NSStatusItem?
     private(set) var window: NSWindow?
-    private(set) var popover: NSPopover?
+    private(set) var panel: StatusPanel?
+    private var clicks = PanelClick()
     private var lastBadge: StatusBadge?
     private var compact: Bool { UserDefaults.standard.bool(forKey: "compactStatus") }
     private var dark: Bool { UserDefaults.standard.bool(forKey: "tech") }
@@ -56,11 +57,15 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        panel?.close()
         model.stop()
         if let item { NSStatusBar.system.removeStatusItem(item) }
     }
 
-    @objc private func sleepScreen() { model.stop() }
+    @objc private func sleepScreen() {
+        panel?.close()
+        model.stop()
+    }
     @objc private func wakeScreen() { model.start() }
 
     private func updateStatus() {
@@ -77,49 +82,42 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             showMenu()
         } else {
-            togglePanel()
+            let release = NSApp.currentEvent
+            let isClick = release?.type == .leftMouseUp || release?.type == .leftMouseDown
+            let number = isClick ? release?.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
+            if !clicks.consumesRelease(number ?? 0) {
+                togglePanel(at: isClick ? NSEvent.mouseLocation : nil)
+            }
         }
     }
 
-    func togglePanel() {
-        if let popover, popover.isShown {
-            popover.performClose(nil)
+    func togglePanel(at click: NSPoint? = nil) {
+        if let panel {
+            panel.close()
             return
         }
-        guard let button = item?.button, button.window != nil else {
-            showWindow()
-            return
-        }
-        let panel = NSPopover()
-        panel.behavior = .transient
-        panel.animates = false
-        panel.delegate = self
-        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        guard let button = item?.button, let anchor = button.window?.frame,
+              let frame = PanelPlacement.resolve(button: anchor, click: click, size: MenuPanel.size) else { return }
         let view = MenuPanel(model: model, expand: { [weak self] in self?.showWindow() },
                              more: { [weak self] in self?.showMenu() },
+                             dismiss: { [weak self] in self?.panel?.close() },
                              appearanceChanged: { [weak self] dark in self?.applyAppearance(dark) })
-        panel.contentViewController = NSHostingController(rootView: view)
-        panel.contentSize = MenuPanel.size
-        popover = panel
-        model.panelVisibilityChanged(true)
-        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        if !panel.isShown {
-            model.panelVisibilityChanged(false)
-            popover = nil
-            showWindow()
+        let popup = StatusPanel(frame: frame, button: button, dark: dark, content: view) { [weak self] number in
+            self?.clicks.recordOutsideDown(number)
+            self?.panel = nil
+            self?.item?.button?.highlight(false)
+            self?.model.panelVisibilityChanged(false)
         }
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        guard let panel = notification.object as? NSPopover, panel === popover else { return }
-        model.panelVisibilityChanged(false)
-        popover = nil
+        panel = popup
+        model.panelVisibilityChanged(true)
+        button.highlight(true)
+        popup.present()
     }
 
     private func applyAppearance(_ dark: Bool) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window?.appearance = appearance
-        popover?.appearance = appearance
+        panel?.appearance = appearance
     }
 
     @objc func showWindow() {
@@ -153,7 +151,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         guard let window else { return }
         model.visibilityChanged(true)
-        popover?.performClose(nil)
+        panel?.close()
         NSApp.setActivationPolicy(.regular)
         NSApp.unhide(nil)
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -172,7 +170,10 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func windowDidChangeOcclusionState(_ notification: Notification) { syncVisibility() }
     func windowDidMiniaturize(_ notification: Notification) { model.visibilityChanged(false) }
     func windowDidDeminiaturize(_ notification: Notification) { syncVisibility() }
-    func applicationDidHide(_ notification: Notification) { model.visibilityChanged(false) }
+    func applicationDidHide(_ notification: Notification) {
+        panel?.close()
+        model.visibilityChanged(false)
+    }
     func applicationDidUnhide(_ notification: Notification) { syncVisibility() }
 
     private func syncVisibility() {
@@ -218,7 +219,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func showMenu() {
         guard let button = item?.button else { return }
-        popover?.performClose(nil)
+        panel?.close()
         let menu = NSMenu()
         menu.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "").target = self
         menu.addItem(withTitle: model.paused ? "恢复监测" : "暂停监测", action: #selector(togglePause), keyEquivalent: "").target = self
@@ -232,7 +233,12 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         launch.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出糯米监视器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
+        // Use the system status menu anchor, including when the menu bar
+        // lives on a secondary display.
+        guard let item else { return }
+        item.menu = menu
+        defer { item.menu = nil }
+        button.performClick(nil)
     }
 
     private func installMainMenu() {
