@@ -6,7 +6,7 @@ enum Launch {
         if CommandLine.arguments.contains("--sample") {
             sample()
         } else {
-            MonitorApp.main()
+            MonitorHost.run()
         }
     }
 

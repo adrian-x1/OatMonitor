@@ -30,6 +30,10 @@ struct Dashboard: View {
             if let report = model.report {
                 Overview(report: report, history: model.history, thermal: model.thermal)
                 rankings(report).padding(.top, 15)
+            } else if model.paused {
+                Button("恢复监测") { model.togglePause() }
+                    .buttonStyle(CapsuleAction(primary: true))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView("正在读取系统数据…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -92,7 +96,7 @@ struct Dashboard: View {
             IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
                        label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 13) {
                 model.togglePause()
-            }.disabled(model.report == nil)
+            }.disabled(!model.paused && model.report == nil)
             Capsule().fill(Palette.border).frame(width: 1, height: 15)
             IconButton(symbol: model.pinned ? "pin.fill" : "pin", label: model.pinned ? "取消置顶" : "窗口置顶", selected: model.pinned) {
                 model.pinned.toggle()
