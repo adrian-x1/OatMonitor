@@ -19,6 +19,7 @@ struct Overview: View {
 }
 
 private struct MemoryCard: View {
+    @Environment(\.colorScheme) private var scheme
     let system: SystemReading
     var memory: MemoryReading? { system.memory }
     var pressure: Pressure { system.pressure }
@@ -29,7 +30,7 @@ private struct MemoryCard: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 9) {
                         Label("统一内存", systemImage: Resource.memory.symbol)
-                            .labelStyle(TitleLabel(color: .init(0xDA607F)))
+                            .labelStyle(TitleLabel(color: .init(0xDA607F, 0x43E9FF)))
                         HStack(spacing: 5) {
                             Circle().fill(pressure.ink).frame(width: 6)
                             Text("压力" + pressure.caption).font(.soft(12, .semibold))
@@ -53,18 +54,24 @@ private struct MemoryCard: View {
                         .help("包含可回收的缓存，实际可用量会随系统调度变化")
                 }.fixedSize()
                 Spacer(minLength: 4)
-                Image(nsImage: Art.bunny)
-                    .resizable().interpolation(.high).scaledToFit()
-                    .frame(maxWidth: 194, maxHeight: 120)
-                    .accessibilityHidden(true)
+                Group {
+                    if scheme == .dark {
+                        Chip()
+                    } else {
+                        Image(nsImage: Art.bunny)
+                            .resizable().interpolation(.high).scaledToFit()
+                    }
+                }
+                .frame(maxWidth: 194, maxHeight: 120)
+                .accessibilityHidden(true)
             }.frame(height: 112)
             Spacer(minLength: 5)
             GeometryReader { g in
                 let fraction = memory?.fraction ?? 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(0xF4DCD6))
+                    Capsule().fill(Color(0xF4DCD6, 0x203C5A))
                     if fraction > 0 {
-                        Capsule().fill(LinearGradient(colors: [Color(0xFFA689), Color(0xF6819D)], startPoint: .leading, endPoint: .trailing))
+                        Capsule().fill(LinearGradient(colors: [Color(0xFFA689, 0x377BFE), Color(0xF6819D, 0x3DEBFE)], startPoint: .leading, endPoint: .trailing))
                             .frame(width: g.size.width * fraction)
                     }
                 }
@@ -90,10 +97,10 @@ private struct MemoryCard: View {
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(
-            LinearGradient(colors: [Color(0xFFF9F1), Color(0xFFE9E5)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            LinearGradient(colors: [Color(0xFFF9F1, 0x0D1F35), Color(0xFFE9E5, 0x10294C)], startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
-        .panel(.clear, border: Color(0xF0D5C9))
+        .panel(.clear, border: Color(0xF0D5C9, 0x185774))
     }
 }
 
@@ -140,7 +147,7 @@ private struct ProcessorCard: View {
         .padding(.top, 20)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .panel(cpu ? Color(0xFFFBF2) : Color(0xFCF9FF), border: cpu ? Color(0xF2DEC3) : Color(0xEADFF1))
+        .panel(cpu ? Color(0xFFFBF2, 0x10213D) : Color(0xFCF9FF, 0x1B1C3C), border: cpu ? Color(0xF2DEC3, 0x224574) : Color(0xEADFF1, 0x40366B))
     }
 }
 

@@ -123,7 +123,7 @@ struct InfoPanel: View {
     private func info(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.soft(14, .bold))
-            Text(text).font(.soft(13)).lineSpacing(2).foregroundStyle(Color(0x715446))
+            Text(text).font(.soft(13)).lineSpacing(2).foregroundStyle(Color(0x715446, 0xC4D5F0))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

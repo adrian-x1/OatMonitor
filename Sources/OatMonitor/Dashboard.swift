@@ -21,6 +21,7 @@ private struct PanelSelection: Identifiable {
 
 struct Dashboard: View {
     @ObservedObject var model: Monitor
+    @Binding var tech: Bool
     @AppStorage("wheel") private var wheel = false
     @State private var selection: PanelSelection?
 
@@ -59,7 +60,7 @@ struct Dashboard: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "pawprint.fill")
+            Image(systemName: tech ? "atom" : "pawprint.fill")
                 .font(.soft(18, .bold))
                 .rotationEffect(.degrees(-18))
                 .foregroundStyle(Palette.rose)
@@ -71,8 +72,24 @@ struct Dashboard: View {
                 viewTab(true, title: "轮盘", icon: "chart.pie.fill")
             }
             .padding(3)
-            .background(Color(0xF0E6DA), in: Capsule())
+            .background(Color(0xF0E6DA, 0x1A2C46), in: Capsule())
             Spacer()
+            Button { tech.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: tech ? "sun.max.fill" : "moon.stars.fill")
+                    Text(tech ? "奶油" : "科技")
+                }
+                .font(.soft(12.5, .semibold))
+                .foregroundStyle(Palette.cherry)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(Palette.rose.opacity(0.13), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tech ? "切换到奶油主题" : "切换到科技主题")
+            .help(tech ? "切换到奶油主题" : "切换到科技主题")
+            .padding(.trailing, 6)
             Circle().fill(model.paused ? Palette.muted : Palette.green).frame(width: 7)
             Text(model.paused ? "已暂停" : "\(model.interval) 秒")
                 .font(.soft(12.5)).foregroundStyle(Palette.muted)
@@ -86,7 +103,7 @@ struct Dashboard: View {
             }
             IconButton(symbol: "info.circle", label: "了解统计方式", size: 17) { show(.about) }
         }
-        .padding(.leading, 74)
+        .padding(.leading, 65)
         .frame(height: 56)
     }
 
@@ -182,12 +199,12 @@ struct Dashboard: View {
 
     private func advice(_ report: Report) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: "lightbulb.max.fill")
+            Image(systemName: tech ? "waveform.path.ecg" : "lightbulb.max.fill")
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(Color(0xB27849), Color(0xFFB445))
+                .foregroundStyle(Color(0xB27849, 0x6BDCEA), Color(0xFFB445, 0x66BFFF))
                 .font(.soft(18, .bold))
                 .frame(width: 32, height: 32)
-                .background(.white.opacity(0.8), in: Circle())
+                .background(tech ? Color(0x16405C) : .white.opacity(0.8), in: Circle())
                 .accessibilityHidden(true)
             Text(report.headline).font(.soft(14.5, .semibold))
             Spacer(minLength: 4)
@@ -200,7 +217,7 @@ struct Dashboard: View {
         }
         .padding(.horizontal, 19)
         .frame(height: 60)
-        .panel(Color(0xFFF0E6), border: Color(0xF2D9C5))
+        .panel(Color(0xFFF0E6, 0x0D243D), border: Color(0xF2D9C5, 0x1E4B6B))
     }
 }
 

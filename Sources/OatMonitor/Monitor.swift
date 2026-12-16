@@ -107,13 +107,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
 struct MonitorApp: App {
     @NSApplicationDelegateAdaptor(ApplicationDelegate.self) var delegate
     @StateObject private var model = Monitor()
+    @AppStorage("tech") private var tech = false
 
     var body: some Scene {
         Window("糯米监视器", id: "nuomi") {
-            Dashboard(model: model)
+            Dashboard(model: model, tech: $tech)
                 .frame(minWidth: 848, idealWidth: 946, maxWidth: 1280, minHeight: 680, idealHeight: 708, maxHeight: 800)
                 .background(Palette.canvas.ignoresSafeArea())
-                .preferredColorScheme(.light)
+                .preferredColorScheme(tech ? .dark : .light)
                 .onAppear {
                     model.start()
                     NSApp.setActivationPolicy(.regular)
