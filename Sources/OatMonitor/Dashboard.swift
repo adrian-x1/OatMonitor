@@ -143,7 +143,6 @@ struct Dashboard: View {
                 Capsule().fill(resource.color).frame(width: 5, height: 16)
                 Text(wheel ? ranking.chartTitle : resource.rawValue).font(.soft(16, .bold))
                 Spacer()
-
             }
             .padding(.leading, 10)
             .padding(.trailing, 3)
@@ -158,7 +157,7 @@ struct Dashboard: View {
                     Text(emptyText(ranking)).font(.soft(13)).foregroundStyle(Palette.muted)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if wheel {
-                WheelColumn(ranking: ranking) { show(.app($0)) }
+                WheelColumn(colorIndices: model.report?.colorIndices ?? [:], ranking: ranking) { show(.app($0)) }
             } else {
                 ForEach(ranking.leaders) { item in
                     RankRow(item: item, resource: resource, peak: ranking.maximum) {

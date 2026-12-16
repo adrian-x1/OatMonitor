@@ -15,7 +15,19 @@ extension Ranking {
     }
 }
 
+extension Report {
+    // A process keeps the same hue across all three wheels in a single sample.
+    var colorIndices: [String: Int] {
+        var slots: [String: Int] = [:]
+        for item in memory.leaders + cpu.leaders + gpu.leaders where slots[item.id] == nil {
+            slots[item.id] = slots.count
+        }
+        return slots
+    }
+}
+
 struct WheelColumn: View {
+    let colorIndices: [String: Int]
     let ranking: Ranking
     let select: (AppReading) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -38,8 +50,9 @@ struct WheelColumn: View {
                             let item = items[active]
                             VStack(spacing: 2) {
                                 AppIcon(app: item.app, size: diameter * 0.22)
-                                Text(ranking.resource.format(item.value))
-                                    .font(.soft(diameter * 0.105, .bold)).monospacedDigit()
+                                let prefix = ranking.resource == .cpu ? "整机 " : ""
+                                Text(prefix + ranking.resource.format(item.value))
+                                    .font(.soft(diameter * (ranking.resource == .cpu ? 0.087 : 0.105), .bold)).monospacedDigit()
                                     .lineLimit(1).minimumScaleFactor(0.72)
                                     .frame(width: diameter * 0.56)
                             }
@@ -62,7 +75,7 @@ struct WheelColumn: View {
                         }
                     }
                     .onTapGesture {
-                        if let index, let app = items[index].app { select(app) }
+                        if let index = index ?? items.indices.first, let app = items[index].app { select(app) }
                     }
                     .accessibilityHidden(true)
                 Spacer(minLength: 2)
@@ -99,13 +112,16 @@ struct WheelColumn: View {
     }
 
     private var sectorColors: [Color] {
-        var hues = tech
-            ? [Color(0x39E5FF), Color(0x758AFF), Color(0xD392FF), Color(0x3BEBB5), Color(0xFFBA61)]
-            : [Color(0xF5829E), Color(0xFCAB61), Color(0xAC94E2), Color(0x6DC4AE), Color(0x7DABEB)]
-        let leading = ranking.resource == .memory ? 0 : (ranking.resource == .cpu ? 1 : 2)
-        hues.swapAt(0, leading)
-        return ranking.items.enumerated().map { i, item in
-            item.app == nil ? (tech ? Color(0x4A6283) : Color(0xD9CBBE)) : hues[i % hues.count]
+        let hues: [UInt32] = tech
+            ? [0x39E5FF, 0xBF85FF, 0x6489FF, 0x3BEBB5, 0xFFBA61, 0xFF7298, 0xE3EE76, 0x64BEE9,
+               0xD7A7FB, 0x43B295, 0xFF926A, 0x81A7F9, 0xF25FCE, 0x9CC377, 0xB6DEFA]
+            : [0xF5829E, 0xAC94E2, 0xFCAB61, 0x6DC4AE, 0x7DABEB, 0xD96BB5, 0xD3BB5E, 0x88BC65,
+               0x557BB9, 0xBF7971, 0x81CBDD, 0xE098CC, 0xCEC166, 0x65A182, 0xE38562]
+        return ranking.items.map { item in
+            guard let i = colorIndices[item.id], item.app != nil else {
+                return tech ? Color(0x4A6283) : Color(0xD9CBBE)
+            }
+            return Color(hues[i % hues.count])
         }
     }
 }

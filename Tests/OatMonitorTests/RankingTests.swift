@@ -42,6 +42,7 @@ final class RankingTests: XCTestCase {
     func testDonutIncludesOtherAndNormalizesEachColumn() {
         let report = make([6, 4], cpu: 20)
         XCTAssertEqual(report.memory.shares, [60, 40])
+        XCTAssertEqual(report.colorIndices, ["0": 0, "1": 1])
         XCTAssertEqual(report.cpu.shares, [30, 20, 50])
         XCTAssertEqual(report.gpu.shares, [60, 40])
         XCTAssertTrue(make([], cpu: 0).cpu.shares.isEmpty)
