@@ -1,45 +1,44 @@
 import AppKit
 
-/// Only integer changes invalidate the menu image. Template ink follows the
-/// system menu bar even when the monitor uses the opposite appearance.
+/// Template ink follows the system menu bar. Rounding before comparison
+/// avoids redrawing when only the cooler zone or fractional readings change.
 struct StatusBadge: Equatable {
     let used: Int?
     let pressure: Pressure
-    let cpu: String
-    let gpu: String
+    let temperature: String
     let paused: Bool
     let compact: Bool
 
     init(system: SystemReading?, temperatures: Temperatures, paused: Bool, compact: Bool) {
         used = system?.memory.map { Int(($0.fraction * 100).rounded()) }
         pressure = system?.pressure ?? .unknown
-        cpu = Temperatures.label(temperatures.cpu, compact: true)
-        gpu = Temperatures.label(temperatures.gpu, compact: true)
+        let hotter = [temperatures.cpu, temperatures.gpu].compactMap { $0 }.filter(\.isFinite).max()
+        temperature = hotter.map { String(format: "%.0f°C", $0) } ?? "—"
         self.paused = paused
         self.compact = compact
     }
 
     var description: String {
         if paused { return "糯米监视器 · 已暂停" }
-        return "糯米监视器 · 内存 \(memoryText) · 压力\(pressure.caption) · CPU \(cpu) · GPU \(gpu)"
+        return "糯米监视器 · 内存 \(memoryText) · 压力\(pressure.caption) · 温度 \(temperature)"
     }
 
     private var memoryText: String { used.map { "\($0)%" } ?? "—" }
 
     @MainActor func image() -> NSImage {
-        let width: CGFloat = compact ? 47 : 105
+        // Keep both widths stable through temperature and memory changes.
+        let width: CGFloat = compact ? 48 : 105
         let result = NSImage(size: .init(width: width, height: 21), flipped: false) { _ in
-            func draw(_ value: String, at x: CGFloat, center y: CGFloat,
-                      size: CGFloat, weight: NSFont.Weight, right: Bool = false) {
+            func draw(_ value: String, center: CGFloat, size: CGFloat = 12.5, weight: NSFont.Weight = .semibold) {
                 let text = value as NSString
                 let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
                 let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.black, .font: font]
                 let bounds = text.size(withAttributes: attrs)
-                text.draw(at: .init(x: right ? x - bounds.width : x, y: y - bounds.height / 2),
+                text.draw(at: .init(x: (center - bounds.width / 2).rounded(), y: (21 - bounds.height) / 2),
                           withAttributes: attrs)
             }
             if paused {
-                draw("已暂停", at: width / 2 - 18, center: 10.5, size: 12, weight: .medium)
+                draw("已暂停", center: width / 2, size: 12, weight: .medium)
                 return true
             }
             if !compact {
@@ -58,16 +57,26 @@ struct StatusBadge: Equatable {
                     arc.stroke()
                 }
                 if pressure != .normal {
-                    draw(pressure == .unknown ? "?" : "!", at: 7.2, center: 10.5, size: 9, weight: .black)
+                    draw(pressure == .unknown ? "?" : "!", center: center.x, size: 9, weight: .black)
                 }
-                draw(memoryText, at: 20, center: 10.5, size: 12, weight: .semibold)
-                NSColor.black.withAlphaComponent(0.32).setFill()
-                NSBezierPath(rect: NSRect(x: 54, y: 3, width: 1, height: 15)).fill()
+                draw(memoryText, center: 35, size: used == 100 ? 11 : 12.5)
+                NSColor.black.withAlphaComponent(0.27).setFill()
+                NSBezierPath(rect: NSRect(x: 55, y: 4, width: 1, height: 13)).fill()
             }
-            for (name, value, y) in [("CPU", cpu, 15.5), ("GPU", gpu, 5.5)] {
-                draw(name, at: width - 46, center: y, size: 8.5, weight: .bold)
-                draw(value, at: width - 1, center: y, size: 10, weight: .semibold, right: true)
-            }
+            let x = width - 42
+            let outline = NSBezierPath()
+            outline.appendArc(withCenter: .init(x: x, y: 16), radius: 2, startAngle: 0, endAngle: 180)
+            outline.appendArc(withCenter: .init(x: x, y: 6.5), radius: 3.5,
+                              startAngle: 125, endAngle: 55)
+            outline.close()
+            outline.lineWidth = 1.5
+            NSColor.black.setStroke()
+            outline.stroke()
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: .init(x: x - 1.7, y: 4.8, width: 3.4, height: 3.4)).fill()
+            NSBezierPath(roundedRect: .init(x: x - 0.7, y: 6, width: 1.4, height: 7),
+                         xRadius: 0.7, yRadius: 0.7).fill()
+            draw(temperature, center: width - 17, size: temperature.count >= 5 ? 11 : 12.5)
             return true
         }
         result.isTemplate = true

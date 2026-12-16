@@ -5,14 +5,30 @@ final class MenuSamplingTests: XCTestCase {
     @MainActor
     func testStatusBadgeSkipsFractionalChangesAndHandlesMissingData() {
         let initial = StatusBadge(system: nil, temperatures: .empty, paused: false, compact: false)
-        XCTAssertTrue(initial.description.contains("CPU —"))
+        XCTAssertTrue(initial.description.contains("温度 —"))
+        XCTAssertFalse(initial.description.contains("CPU"))
+        XCTAssertFalse(initial.description.contains("GPU"))
         let a = StatusBadge(system: nil, temperatures: .init(cpu: 52.05, gpu: 50.25), paused: false, compact: true)
-        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.3, gpu: 50.1), paused: false, compact: true)
+        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.3, gpu: 43.1), paused: false, compact: true)
         XCTAssertEqual(a, b)
         XCTAssertTrue(a.image().isTemplate)
         XCTAssertLessThan(a.image().size.width, initial.image().size.width)
         let paused = StatusBadge(system: nil, temperatures: .empty, paused: true, compact: true)
         XCTAssertTrue(paused.description.contains("已暂停"))
+    }
+
+    @MainActor
+    func testSingleTemperatureUsesHotterValidZoneAndKeepsWidth() {
+        func badge(_ cpu: Double?, _ gpu: Double?) -> StatusBadge {
+            StatusBadge(system: nil, temperatures: .init(cpu: cpu, gpu: gpu), paused: false, compact: false)
+        }
+        XCTAssertEqual(badge(68, 72.8).temperature, "73°C")
+        XCTAssertEqual(badge(68, 61).temperature, "68°C")
+        XCTAssertEqual(badge(68, nil).temperature, "68°C")
+        XCTAssertEqual(badge(nil, 50).temperature, "50°C")
+        XCTAssertEqual(badge(.nan, 51).temperature, "51°C")
+        XCTAssertEqual(badge(nil, .infinity).temperature, "—")
+        XCTAssertEqual(badge(100, 84).image().size, badge(60, 58).image().size)
     }
 
     @MainActor
