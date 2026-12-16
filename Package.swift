@@ -5,7 +5,8 @@ let package = Package(
     name: "OatMonitor",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "OatMonitor"),
-        .testTarget(name: "OatMonitorTests", dependencies: ["OatMonitor"])
+        .target(name: "FanCore"),
+        .executableTarget(name: "OatMonitor", dependencies: ["FanCore"]),
+        .testTarget(name: "OatMonitorTests", dependencies: ["OatMonitor", "FanCore"])
     ]
 )
