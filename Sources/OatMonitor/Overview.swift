@@ -3,14 +3,15 @@ import SwiftUI
 struct Overview: View {
     let report: Report
     let history: [SamplePoint]
+    let thermal: ThermalFeed
     var body: some View {
         GeometryReader { geo in
             let small = (geo.size.width - 28) * 0.245
             HStack(spacing: 14) {
                 MemoryCard(system: report.snapshot.system)
-                ProcessorCard(report: report, resource: .cpu, history: history)
+                ProcessorCard(report: report, resource: .cpu, history: history, thermal: thermal)
                     .frame(width: small)
-                ProcessorCard(report: report, resource: .gpu, history: history)
+                ProcessorCard(report: report, resource: .gpu, history: history, thermal: thermal)
                     .frame(width: small)
             }
         }
@@ -118,6 +119,7 @@ private struct ProcessorCard: View {
     let report: Report
     let resource: Resource
     let history: [SamplePoint]
+    let thermal: ThermalFeed
 
     var body: some View {
         let cpu = resource == .cpu
@@ -128,7 +130,7 @@ private struct ProcessorCard: View {
                 Label(cpu ? "CPU" : "GPU", systemImage: resource.symbol)
                     .labelStyle(TitleLabel(color: resource.color))
                 Spacer()
-                Text("利用率").font(.soft(12)).foregroundStyle(Palette.muted)
+                ThermalReadout(feed: thermal, resource: resource)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(load.map { String(format: "%.0f", $0) } ?? "—")

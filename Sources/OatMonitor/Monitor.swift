@@ -28,6 +28,7 @@ final class Monitor: ObservableObject {
     }
     private(set) var visible = true
     let interval = 2
+    let thermal = ThermalFeed()
 
     func visibilityChanged(_ visible: Bool) {
         guard visible != self.visible else { return }
@@ -47,22 +48,26 @@ final class Monitor: ObservableObject {
     }
 
     func stop() {
+        thermal.stop()
         loop?.cancel()
         loop = nil
     }
 
     func start() {
         guard loop == nil, visible, !paused else { return }
+        thermal.start()
         history.removeAll()
         loop = Task { [weak self] in
             let worker = SamplerWorker()
-            var initial = true
+            let clock = ContinuousClock()
+            var next = clock.now
             while !Task.isCancelled {
                 let reading = await worker.reading()
                 guard !Task.isCancelled, let self else { break }
                 accept(reading)
-                try? await Task.sleep(for: .milliseconds(initial ? 900 : interval * 1000), tolerance: .milliseconds(250))
-                initial = false
+                next += .seconds(interval)
+                if next < clock.now { next = clock.now + .seconds(interval) }
+                try? await clock.sleep(until: next, tolerance: .milliseconds(50))
             }
         }
     }

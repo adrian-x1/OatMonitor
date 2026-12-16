@@ -19,6 +19,8 @@ enum Launch {
         let memory = system.memory
         print("内存压力\(system.pressure.caption) · \(bytes(memory?.used)) / \(bytes(memory?.total)) · 已压缩 \(bytes(memory?.compressed)) · 交换 \(bytes(system.swapBytes))")
         print("CPU \(percent(system.cpuPercent)) · GPU \(percent(data.gpu.utilization)) · GPU 在用 \(bytes(data.gpu.inUseBytes))")
+        let temps = TemperatureReader().read()
+        print("温区均值 · CPU \(Temperatures.label(temps.cpu)) · GPU \(Temperatures.label(temps.gpu))")
         let report = Report(data)
         for ranking in [report.memory, report.cpu, report.gpu] {
             let items = ranking.items.map { "\($0.name) \(ranking.resource.format($0.value))" }

@@ -96,6 +96,7 @@ struct InfoPanel: View {
             info("统一内存", "CPU 和 GPU 共享内存，无法精确拆分。GPU 驱动在用内存已包含在整机内存里。")
             info("内存足迹", "合并应用和辅助进程。压缩、共享及受保护进程会造成榜单总量与实际已用内存的差异。")
             info("CPU 与 GPU", "CPU 以整机为 100%。GPU 榜按可读队列时间占比分配，含重叠或等待，与上方利用率不同。")
+            info("温度", "CPU 和 GPU 分别显示内部温区的平均温度，每秒更新。读不到时显示横线。")
             info("列表与轮盘", "列表横条以第一名为参照。轮盘每列合计 100%，悬停看原值。点击应用可查看建议。")
             Text("最近采样  \(report.snapshot.date.formatted(date: .omitted, time: .standard))     ·     数据仅在本机处理")
                 .font(.soft(12)).foregroundStyle(Palette.muted)

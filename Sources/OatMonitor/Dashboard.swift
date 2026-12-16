@@ -28,7 +28,7 @@ struct Dashboard: View {
         VStack(spacing: 0) {
             header
             if let report = model.report {
-                Overview(report: report, history: model.history)
+                Overview(report: report, history: model.history, thermal: model.thermal)
                 rankings(report).padding(.top, 15)
             } else {
                 ProgressView("正在读取系统数据…").frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -1,0 +1,92 @@
+import SwiftUI
+
+extension Temperatures {
+    static let empty = Temperatures(cpu: nil, gpu: nil)
+    func value(for resource: Resource) -> Double? {
+        switch resource {
+        case .memory: nil
+        case .cpu: cpu
+        case .gpu: gpu
+        }
+    }
+
+    static func label(_ value: Double?, compact: Bool = false) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return String(format: compact ? "%.0f°" : "%.1f°C", value)
+    }
+}
+
+struct TemperaturePoint {
+    let date: Date
+    let values: Temperatures
+}
+
+private actor TemperatureSampler {
+    private let reader = TemperatureReader()
+    func read() -> Temperatures { reader.read() }
+}
+
+// The second hand updates only the views that display temperature. Neither
+// SwiftUI's leaderboard nor the expensive per-process counters subscribe to it.
+@MainActor
+final class ThermalFeed: ObservableObject {
+    @Published private(set) var current: Temperatures = .empty
+    private(set) var history: [TemperaturePoint] = []
+    private let sensor = TemperatureSampler()
+    private var task: Task<Void, Never>?
+    var onSample: ((Temperatures) -> Void)?
+
+    func start() {
+        guard task == nil else { return }
+        task = Task { [weak self, sensor] in
+            let clock = ContinuousClock()
+            var next = clock.now
+            while !Task.isCancelled {
+                let values = await sensor.read()
+                guard !Task.isCancelled, let self else { return }
+                append(values, at: Date())
+                next += .seconds(1)
+                if next < clock.now { next = clock.now + .seconds(1) }
+                try? await clock.sleep(until: next, tolerance: .milliseconds(35))
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    func append(_ values: Temperatures, at date: Date) {
+        if let last = history.last, !(0...3).contains(date.timeIntervalSince(last.date)) {
+            history.removeAll(keepingCapacity: true)
+        }
+        history.append(TemperaturePoint(date: date, values: values))
+        history.removeAll { date.timeIntervalSince($0.date) > 60 }
+        if history.count > 61 { history.removeFirst(history.count - 61) }
+        current = values
+        onSample?(values)
+    }
+}
+
+struct ThermalReadout: View {
+    @ObservedObject var feed: ThermalFeed
+    let resource: Resource
+    var prominent = false
+
+    var body: some View {
+        let value = feed.current.value(for: resource)
+        HStack(spacing: 3) {
+            if !prominent {
+                Image(systemName: "thermometer.medium")
+                    .font(.soft(12, .semibold)).foregroundStyle(resource.color)
+            }
+            Text(Temperatures.label(value))
+                .font(.soft(prominent ? 24 : 14, .bold)).monospacedDigit()
+        }
+        .foregroundStyle(Palette.ink)
+        .fixedSize()
+        .help(value == nil ? "暂时无法读取芯片温度" : "芯片内部温区均值，每秒更新")
+        .accessibilityLabel("\(resource == .cpu ? "CPU" : "GPU") 温度 \(Temperatures.label(value))")
+    }
+}
