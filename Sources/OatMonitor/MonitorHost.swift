@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     let model = Monitor()
+    private let login = LoginItem()
     private(set) var item: NSStatusItem?
     private(set) var window: NSWindow?
     private(set) var popover: NSPopover?
@@ -185,6 +186,34 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         updateStatus()
     }
 
+    @objc private func toggleLogin() {
+        let current = login.status
+        if current == .requiresApproval {
+            LoginItem.openSettings()
+            return
+        }
+        let enable = current != .enabled
+        do {
+            let result = try login.setEnabled(enable)
+            if result == .requiresApproval {
+                LoginItem.openSettings()
+            } else if result != (enable ? .enabled : .notRegistered) {
+                showLoginError("请在系统设置的「登录项与扩展」中检查糯米监视器。")
+            }
+        } catch {
+            showLoginError(error.localizedDescription)
+        }
+    }
+
+    private func showLoginError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "未能更改登录项"
+        alert.informativeText = message
+        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: "查看登录项")
+        if alert.runModal() == .alertSecondButtonReturn { LoginItem.openSettings() }
+    }
+
     private func showMenu() {
         guard let button = item?.button else { return }
         popover?.performClose(nil)
@@ -194,6 +223,11 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let mode = menu.addItem(withTitle: "菜单栏仅显示温度", action: #selector(switchCompact), keyEquivalent: "")
         mode.state = compact ? .on : .off
         mode.target = self
+        let status = login.status
+        let title = status == .requiresApproval ? "登录时启动（需批准）…" : "登录时启动"
+        let launch = menu.addItem(withTitle: title, action: #selector(toggleLogin), keyEquivalent: "")
+        launch.state = status == .enabled ? .on : .off
+        launch.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出糯米监视器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)

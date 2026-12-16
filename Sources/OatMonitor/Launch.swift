@@ -5,8 +5,39 @@ enum Launch {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--sample") {
             sample()
+        } else if CommandLine.arguments.dropFirst().first == "--login-item" {
+            manageLoginItem(CommandLine.arguments.dropFirst(2).first)
         } else {
             MonitorHost.run()
+        }
+    }
+
+    private static func manageLoginItem(_ command: String?) {
+        guard Bundle.main.bundleIdentifier == "local.nuomi.OatMonitor" else {
+            print("请从打包后的糯米监视器.app 运行此命令。")
+            exit(1)
+        }
+        let login = LoginItem()
+        do {
+            switch command {
+            case "on": try login.setEnabled(true)
+            case "off": try login.setEnabled(false)
+            case nil, "status": break
+            default:
+                print("--login-item [on|off|status]")
+                exit(1)
+            }
+            switch login.status {
+            case .enabled: print("登录时启动已开启")
+            case .notRegistered: print("登录时启动已关闭")
+            case .requiresApproval: print("需要在系统设置中批准登录项")
+            default: print("登录项不可用")
+            }
+            if command == "on" && login.status != .enabled ||
+                command == "off" && login.status != .notRegistered { exit(1) }
+        } catch {
+            print(error.localizedDescription)
+            exit(1)
         }
     }
 
