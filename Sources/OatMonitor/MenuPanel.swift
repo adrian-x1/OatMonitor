@@ -9,6 +9,7 @@ struct MenuPanel: View {
     let dismiss: () -> Void
     let appearanceChanged: (Bool) -> Void
     @AppStorage("tech") private var tech = false
+    @AppStorage("menuFans") private var showsFans = false
     @AppStorage("menuResource") private var resource: Resource = .memory
     @AppStorage("menuWheel") private var wheel = false
     @State private var selection: Selection?
@@ -21,38 +22,11 @@ struct MenuPanel: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 5) {
-                Image(systemName: tech ? "atom" : "pawprint.fill")
-                    .font(.soft(16, .bold)).foregroundStyle(Palette.rose)
-                Text("糯米监视器").font(.soft(15, .bold))
-                if model.paused { Text("已暂停").font(.soft(11)).foregroundStyle(Palette.muted) }
-                Spacer()
-                IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
-                           label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 12) {
-                    model.togglePause()
-                }
-                IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题" : "科技主题") {
-                    tech.toggle()
-                }
-                IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "打开主窗口", action: expand)
-                IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16, action: more)
-            }
-            .padding(.leading, 5)
-            card(.memory) { memory }
-            HStack(spacing: 10) {
-                card(.cpu) {
-                    TempCard(feed: model.thermal, resource: .cpu, load: model.report?.snapshot.system.cpuPercent)
-                }
-                card(.gpu) {
-                    TempCard(feed: model.thermal, resource: .gpu, load: model.report?.snapshot.gpu.utilization)
-                }
-            }
-            if let selection {
-                QuickDetail(app: selection.app, report: selection.report, target: selection.target,
-                            back: { self.selection = nil }, dismiss: dismiss)
-                    .id(selection.app.id)
+            header
+            if showsFans {
+                FanView(fans: model.fans)
             } else {
-                rankingPanel
+                overview
             }
         }
         .padding(14)
@@ -60,7 +34,59 @@ struct MenuPanel: View {
         .foregroundStyle(Palette.ink)
         .background { GlassSurface(cornerRadius: Self.cornerRadius) }
         .environment(\.colorScheme, tech ? .dark : .light)
+        .onChange(of: showsFans) { _, value in model.panelVisibilityChanged(!value) }
         .onChange(of: tech) { _, value in appearanceChanged(value) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 5) {
+            if showsFans {
+                IconButton(symbol: "chevron.left", label: "返回监测") { showsFans = false }
+                Text("风扇控制").font(.soft(15, .bold))
+                Spacer()
+            } else {
+                Image(systemName: tech ? "atom" : "pawprint.fill")
+                    .font(.soft(16, .bold)).foregroundStyle(Palette.rose)
+                    .padding(.leading, 5)
+                Text("糯米监视器").font(.soft(15, .bold))
+                if model.paused { Text("已暂停").font(.soft(11)).foregroundStyle(Palette.muted) }
+                Spacer()
+                IconButton(symbol: "fanblades.fill", label: "风扇控制", selected: true, size: 16) {
+                    selection = nil
+                    showsFans = true
+                }
+                IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
+                           label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 12) {
+                    model.togglePause()
+                }
+            }
+            IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题" : "科技主题") {
+                tech.toggle()
+            }
+            if !showsFans {
+                IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "打开主窗口", action: expand)
+            }
+            IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16, action: more)
+        }
+    }
+
+    @ViewBuilder private var overview: some View {
+        card(.memory) { memory }
+        HStack(spacing: 10) {
+            card(.cpu) {
+                TempCard(feed: model.thermal, resource: .cpu, load: model.report?.snapshot.system.cpuPercent)
+            }
+            card(.gpu) {
+                TempCard(feed: model.thermal, resource: .gpu, load: model.report?.snapshot.gpu.utilization)
+            }
+        }
+        if let selection {
+            QuickDetail(app: selection.app, report: selection.report, target: selection.target,
+                        back: { self.selection = nil }, dismiss: dismiss)
+                .id(selection.app.id)
+        } else {
+            rankingPanel
+        }
     }
 
     private func card<Content: View>(_ kind: Resource, @ViewBuilder content: () -> Content) -> some View {

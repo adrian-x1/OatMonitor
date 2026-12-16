@@ -38,6 +38,7 @@ final class Monitor: ObservableObject {
     var visible: Bool { windowVisible || panelVisible }
     let interval = 2
     let thermal = ThermalFeed()
+    let fans = FanController()
     private var loop: Task<Void, Never>?
 
     func visibilityChanged(_ visible: Bool) {

@@ -40,6 +40,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let notices = NSWorkspace.shared.notificationCenter
         notices.addObserver(self, selector: #selector(sleepScreen), name: NSWorkspace.screensDidSleepNotification, object: nil)
         notices.addObserver(self, selector: #selector(wakeScreen), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            notices.addObserver(self, selector: #selector(returnFans), name: event, object: nil)
+        }
         updateStatus()
         model.start()
         if CommandLine.arguments.contains("--window") {
@@ -57,10 +60,13 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.fans.stop()
         panel?.close()
         model.stop()
         if let item { NSStatusBar.system.removeStatusItem(item) }
     }
+
+    @objc private func returnFans() { model.fans.stop() }
 
     @objc private func sleepScreen() {
         panel?.close()
@@ -106,10 +112,11 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.clicks.recordOutsideDown(number)
             self?.panel = nil
             self?.item?.button?.highlight(false)
+            self?.model.fans.setVisible(false)
             self?.model.panelVisibilityChanged(false)
         }
         panel = popup
-        model.panelVisibilityChanged(true)
+        model.panelVisibilityChanged(!UserDefaults.standard.bool(forKey: "menuFans"))
         button.highlight(true)
         popup.present()
     }
