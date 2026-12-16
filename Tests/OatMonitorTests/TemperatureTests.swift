@@ -1,5 +1,5 @@
 import XCTest
-@testable import OatMonitor
+@testable import FanCore
 
 final class TemperatureTests: XCTestCase {
     func testFloatAndInvalidReadings() {

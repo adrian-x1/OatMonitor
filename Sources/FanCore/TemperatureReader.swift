@@ -1,14 +1,23 @@
 import Foundation
 import IOKit
 
-struct Temperatures: Equatable, Sendable {
-    let cpu: Double?
-    let gpu: Double?
+public struct Temperatures: Equatable, Sendable {
+    public let cpu: Double?
+    public let gpu: Double?
+
+    public init(cpu: Double?, gpu: Double?) {
+        self.cpu = cpu
+        self.gpu = gpu
+    }
 }
 
 /// Read from the serial sampling worker. AppleSMC keys are model-specific,
 /// undocumented temperature zones, not an official per-core thermometer.
-final class TemperatureReader {
+public final class TemperatureReader {
+    public init() {}
+
+    // Averages are for display. The safety check uses each individual probe.
+    public private(set) var hottest: Double?
     private var connection: io_connect_t = IO_OBJECT_NULL
     private var cpu: [UInt32] = []
     private var gpu: [UInt32] = []
@@ -17,7 +26,8 @@ final class TemperatureReader {
 
     deinit { close() }
 
-    func read() -> Temperatures {
+    public func read() -> Temperatures {
+        hottest = nil
         let now = ProcessInfo.processInfo.systemUptime
         if connection == IO_OBJECT_NULL {
             guard now >= retryAfter else { return Self.unavailable }
@@ -85,6 +95,7 @@ final class TemperatureReader {
         var count = 0
         for key in keys {
             guard fetch(key, .temperature), let value = Self.degrees(output[12]) else { continue }
+            hottest = max(hottest ?? value, value)
             sum += value
             count += 1
         }

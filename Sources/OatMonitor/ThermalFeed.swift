@@ -1,4 +1,8 @@
 import SwiftUI
+import FanCore
+
+typealias TemperatureReader = FanCore.TemperatureReader
+typealias Temperatures = FanCore.Temperatures
 
 extension Temperatures {
     static let empty = Temperatures(cpu: nil, gpu: nil)
