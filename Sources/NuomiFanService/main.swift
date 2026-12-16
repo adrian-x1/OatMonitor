@@ -110,7 +110,7 @@ private final class Worker: NSObject, NSXPCListenerDelegate {
     private func safeToControl() -> Bool {
         guard !sleeping && !stopping && power != 0 && notifications != nil else { return false }
         let values = temperatures.read()
-        guard values.cpu != nil, values.gpu != nil,
+        guard temperatures.hasAllProbes, values.cpu != nil, values.gpu != nil,
               let hottest = temperatures.hottest, hottest < 95 else { return false }
         switch ProcessInfo.processInfo.thermalState {
         case .nominal, .fair: return true

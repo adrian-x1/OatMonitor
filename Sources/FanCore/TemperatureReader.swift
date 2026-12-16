@@ -18,6 +18,9 @@ public final class TemperatureReader {
 
     // Averages are for display. The safety check uses each individual probe.
     public private(set) var hottest: Double?
+    private var expected = 0
+    private var samples = 0
+    public var hasAllProbes: Bool { expected > 0 && samples == expected }
     private var connection: io_connect_t = IO_OBJECT_NULL
     private var cpu: [UInt32] = []
     private var gpu: [UInt32] = []
@@ -28,6 +31,7 @@ public final class TemperatureReader {
 
     public func read() -> Temperatures {
         hottest = nil
+        samples = 0
         let now = ProcessInfo.processInfo.systemUptime
         if connection == IO_OBJECT_NULL {
             guard now >= retryAfter else { return Self.unavailable }
@@ -68,6 +72,7 @@ public final class TemperatureReader {
         var port: io_connect_t = IO_OBJECT_NULL
         guard IOServiceOpen(service, mach_task_self_, 0, &port) == KERN_SUCCESS else { return }
         connection = port
+        expected = keys.cpu.count + keys.gpu.count
         cpu = keys.cpu.compactMap(verifiedKey)
         gpu = keys.gpu.compactMap(verifiedKey)
     }
@@ -95,6 +100,7 @@ public final class TemperatureReader {
         var count = 0
         for key in keys {
             guard fetch(key, .temperature), let value = Self.degrees(output[12]) else { continue }
+            samples += 1
             hottest = max(hottest ?? value, value)
             sum += value
             count += 1
