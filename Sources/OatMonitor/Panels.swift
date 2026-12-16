@@ -3,57 +3,43 @@ import SwiftUI
 struct ManagementPanel: View {
     let report: Report
     let targets: [String: NSRunningApplication]
-    let selected: AppReading?
+    let selected: AppReading
     @Environment(\.dismiss) private var dismiss
     @State private var pending: AppReading?
     @State private var notice = ""
 
-    private var choices: [AppReading] {
-        if let selected { return [selected] }
-        return report.suggestions(eligible: Set(targets.keys))
-    }
-
     var body: some View {
+        let app = selected
         VStack(alignment: .leading, spacing: 15) {
-            PanelTitle(title: selected == nil ? "清理建议" : "占用详情")
-            Text(selected == nil ? report.headline :
-                    "采样于 \(report.snapshot.date.formatted(date: .omitted, time: .standard))")
+            PanelTitle(title: "占用详情")
+            Text("采样于 \(report.snapshot.date.formatted(date: .omitted, time: .standard))")
                 .font(.soft(13.5))
-            if choices.isEmpty {
-                Text("没有需要优先处理的普通应用。请保留系统服务。")
-                    .frame(maxWidth: .infinity, minHeight: 72)
-                    .panel()
-            }
-            ForEach(choices) { app in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 9) {
-                        AppIcon(app: app, size: 36)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(app.name).font(.soft(15, .bold)).lineLimit(1).truncationMode(.middle)
-                            Text(app.memoryBytes > 0 ? "内存足迹  \(bytes(app.memoryBytes))" : "内存足迹不可读")
-                                .foregroundStyle(Palette.muted)
-                                .font(.soft(12.5))
-                        }
-                        Spacer()
-                        if targets[app.id] != nil {
-                            Button("前往") { activate(app) }.buttonStyle(CapsuleAction())
-                            Button("退出…") { pending = app }.buttonStyle(CapsuleAction(primary: true))
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 9) {
+                    AppIcon(app: app, size: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(app.name).font(.soft(15, .bold)).lineLimit(1).truncationMode(.middle)
+                        Text(app.memoryBytes > 0 ? "内存足迹  \(bytes(app.memoryBytes))" : "内存足迹不可读")
+                            .foregroundStyle(Palette.muted)
+                            .font(.soft(12.5))
                     }
-                    if selected != nil {
-                        HStack(spacing: 12) {
-                            Text("\(app.pids.count) 个进程")
-                            Text("CPU  " + (app.memoryBytes == 0 && app.cpuPercent == 0 ? "—" : percent(app.cpuPercent)))
-                            Text("GPU 时间占比  " + gpuShare(app))
-                        }
-                        .font(.soft(12.5, .semibold)).foregroundStyle(Palette.muted)
+                    Spacer()
+                    if targets[app.id] != nil {
+                        Button("前往") { activate(app) }.buttonStyle(CapsuleAction())
+                        Button("退出…") { pending = app }.buttonStyle(CapsuleAction(primary: true))
                     }
-                    Text(report.detail(for: app)).font(.soft(13)).lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(16)
-                .panel(radius: 17)
+                HStack(spacing: 12) {
+                    Text("\(app.pids.count) 个进程")
+                    Text("CPU  " + (app.memoryBytes == 0 && app.cpuPercent == 0 ? "—" : percent(app.cpuPercent)))
+                    Text("GPU 时间占比  " + gpuShare(app))
+                }
+                .font(.soft(12.5, .semibold)).foregroundStyle(Palette.muted)
+                Text(report.detail(for: app)).font(.soft(13)).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(16)
+            .panel(radius: 17)
             if !notice.isEmpty {
                 Text(notice).font(.soft(13, .semibold)).foregroundStyle(Palette.cherry)
             }

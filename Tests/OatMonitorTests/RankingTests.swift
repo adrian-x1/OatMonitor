@@ -48,11 +48,11 @@ final class RankingTests: XCTestCase {
         XCTAssertTrue(make([], cpu: 0).cpu.shares.isEmpty)
     }
 
-    func testAdviceRequiresEligibleApplicationAndPressure() {
-        let report = make([6, 5, 4, 3, 2, 1])
-        XCTAssertEqual(report.suggestions(eligible: ["0", "1", "3", "4", "5"]).map(\.id), ["1", "3", "4"])
-        XCTAssertTrue(report.headline.contains("不用清理"))
-        XCTAssertTrue(make([1], pressure: .critical).headline.contains("保存"))
-        XCTAssertFalse(make([1], pressure: .unknown).headline.contains("正常"))
+    func testAdviceIsSpecificToTheSelectedProcess() {
+        let report = make([1])
+        let server = AppReading(id: "WindowServer", name: "WindowServer", bundleURL: nil,
+                                pids: [100], memoryBytes: 0, cpuPercent: 1, gpuMS: 15)
+        XCTAssertTrue(report.detail(for: server).contains("保留"))
+        XCTAssertTrue(report.detail(for: report.snapshot.apps[0]).contains("任务"))
     }
 }

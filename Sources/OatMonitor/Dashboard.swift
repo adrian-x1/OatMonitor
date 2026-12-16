@@ -1,11 +1,10 @@
 import SwiftUI
 
 private enum Page: Identifiable {
-    case advice, about, app(AppReading)
+    case about, app(AppReading)
 
     var id: String {
         switch self {
-        case .advice: "advice"
         case .about: "about"
         case .app(let app): app.id
         }
@@ -30,8 +29,7 @@ struct Dashboard: View {
             header
             if let report = model.report {
                 Overview(report: report, history: model.history)
-                rankings(report).padding(.vertical, 15)
-                advice(report)
+                rankings(report).padding(.top, 15)
             } else {
                 ProgressView("正在读取系统数据…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -42,8 +40,6 @@ struct Dashboard: View {
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $selection) { item in
             switch item.page {
-            case .advice:
-                ManagementPanel(report: item.report, targets: item.targets, selected: nil)
             case .app(let app):
                 ManagementPanel(report: item.report, targets: item.targets, selected: app)
             case .about:
@@ -194,29 +190,6 @@ struct Dashboard: View {
 
     private var rule: some View {
         Rectangle().fill(Palette.border.opacity(0.85)).frame(width: 1).padding(.vertical, 4)
-    }
-
-    private func advice(_ report: Report) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: tech ? "waveform.path.ecg" : "lightbulb.max.fill")
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color(0xB27849, 0x6BDCEA), Color(0xFFB445, 0x66BFFF))
-                .font(.soft(18, .bold))
-                .frame(width: 32, height: 32)
-                .background(tech ? Color(0x16405C) : .white.opacity(0.8), in: Circle())
-                .accessibilityHidden(true)
-            Text(report.headline).font(.soft(14.5, .semibold))
-            Spacer(minLength: 4)
-            Button { show(.advice) } label: {
-                HStack(spacing: 7) {
-                    Text("清理建议")
-                    Image(systemName: "chevron.right").font(.soft(11, .bold))
-                }
-            }.buttonStyle(CapsuleAction(primary: true))
-        }
-        .padding(.horizontal, 19)
-        .frame(height: 60)
-        .panel(Color(0xFFF0E6, 0x0D243D), border: Color(0xF2D9C5, 0x1E4B6B))
     }
 }
 

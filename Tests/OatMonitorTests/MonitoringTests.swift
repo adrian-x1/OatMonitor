@@ -23,6 +23,6 @@ final class MonitoringTests: XCTestCase {
         monitor.visibilityChanged(false)
         XCTAssertFalse(monitor.visible)
         XCTAssertFalse(monitor.paused)
-        XCTAssertGreaterThanOrEqual(monitor.interval, 5)
+        XCTAssertEqual(monitor.interval, 2)
     }
 }

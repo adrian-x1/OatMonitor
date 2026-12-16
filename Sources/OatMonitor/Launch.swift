@@ -24,7 +24,6 @@ enum Launch {
             let items = ranking.items.map { "\($0.name) \(ranking.resource.format($0.value))" }
             print("\(ranking.resource.rawValue) · \(items.joined(separator: "，"))")
         }
-        print(report.headline)
     }
 }
 

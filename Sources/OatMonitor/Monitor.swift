@@ -27,7 +27,7 @@ final class Monitor: ObservableObject {
         }
     }
     private(set) var visible = true
-    var interval: Int { ProcessInfo.processInfo.isLowPowerModeEnabled ? 10 : 5 }
+    let interval = 2
 
     func visibilityChanged(_ visible: Bool) {
         guard visible != self.visible else { return }
@@ -71,7 +71,7 @@ final class Monitor: ObservableObject {
         let data = report.snapshot
         var next = history.filter { data.date.timeIntervalSince($0.date) <= 60 }
         next.append(SamplePoint(date: data.date, cpu: data.system.cpuPercent, gpu: data.gpu.utilization))
-        history = Array(next.suffix(14))
+        history = Array(next.suffix(31))
         let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         let lookup = Dictionary(regular.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         var apps: [String: NSRunningApplication] = [:]
@@ -112,7 +112,7 @@ struct MonitorApp: App {
     var body: some Scene {
         Window("糯米监视器", id: "nuomi") {
             Dashboard(model: model, tech: $tech)
-                .frame(minWidth: 848, idealWidth: 946, maxWidth: 1280, minHeight: 680, idealHeight: 708, maxHeight: 800)
+                .frame(minWidth: 848, idealWidth: 946, maxWidth: 1280, minHeight: 610, idealHeight: 633, maxHeight: 750)
                 .background(Palette.canvas.ignoresSafeArea())
                 .preferredColorScheme(tech ? .dark : .light)
                 .onAppear {
@@ -134,7 +134,7 @@ struct MonitorApp: App {
                 }
                 .onDisappear { model.stop() }
         }
-        .defaultSize(width: 946, height: 708)
+        .defaultSize(width: 946, height: 633)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {

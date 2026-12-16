@@ -91,12 +91,6 @@ struct Report {
         gpu = Ranking(.gpu, snapshot: snapshot)
     }
 
-    func suggestions(eligible: Set<String>) -> [AppReading] {
-        memory.leaders.compactMap(\.app).filter { app in
-            app.bundleURL != nil && eligible.contains(app.id)
-        }.prefix(3).map { $0 }
-    }
-
     func detail(for app: AppReading) -> String {
         let key = app.id.lowercased()
         if app.name == "WindowServer" {
@@ -121,14 +115,5 @@ struct Report {
             return "先检查它正在处理的任务。需要停止时，请从启动它的应用里操作。"
         }
         return "先保存工作，再关闭闲置窗口。如果暂时不用这个应用，可以正常退出。"
-    }
-
-    var headline: String {
-        switch snapshot.system.pressure {
-        case .normal: "压力正常，暂时不用清理"
-        case .warning: "内存压力偏高，先关掉闲置窗口"
-        case .critical: "内存紧张，请先保存工作"
-        case .unknown: "暂时读不到内存压力"
-        }
     }
 }
