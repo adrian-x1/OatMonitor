@@ -54,45 +54,49 @@ final class ProcessReader {
     private var displayNames: [String: String] = [:]
 
     func read(gpuActivity: [Int32: Double]?) -> [AppReading] {
-        let fallback = protectedCPU.read()
         var current: [Int32: Counter] = [:]
         current.reserveCapacity(counters.count)
         var groups: [String: Group] = [:]
         var pids = Set(Self.processIDs())
         if let gpuActivity { pids.formUnion(gpuActivity.keys) }
 
+        var protected: [Int32] = []
         for pid in pids where pid > 0 {
             let gpu = gpuActivity?[pid] ?? 0
-            let usage = Self.usage(pid)
-            // A protected process (e.g. WindowServer) can still have visible GPU work.
-            guard usage != nil || gpu > 0 || fallback[pid] != nil else { continue }
-
+            guard let usage = Self.usage(pid) else {
+                protected.append(pid)
+                continue
+            }
             var cpu = 0.0
             let identity: Identity
-            if let usage {
-                // CPU and wall times use the same Mach ticks. Cache paths only
-                // across matching starts and executable UUIDs (PID reuse, exec).
-                let now = mach_absolute_time()
-                let ticks = usage.ri_user_time + usage.ri_system_time
-                let image = UUID(uuid: usage.ri_uuid)
-                if let old = counters[pid], old.start == usage.ri_proc_start_abstime,
-                   old.image == image {
-                    identity = old.identity
-                    if ticks >= old.ticks, now > old.timestamp {
-                        cpu = 100 * Double(ticks - old.ticks) / (Double(now - old.timestamp) * cores)
-                    }
-                } else {
-                    identity = Identity(pid: pid)
+            // CPU and wall times use the same Mach ticks. Cache paths only
+            // across matching starts and executable UUIDs (PID reuse, exec).
+            let now = mach_absolute_time()
+            let ticks = usage.ri_user_time + usage.ri_system_time
+            let image = UUID(uuid: usage.ri_uuid)
+            if let old = counters[pid], old.start == usage.ri_proc_start_abstime,
+               old.image == image {
+                identity = old.identity
+                if ticks >= old.ticks, now > old.timestamp {
+                    cpu = 100 * Double(ticks - old.ticks) / (Double(now - old.timestamp) * cores)
                 }
-                current[pid] = Counter(start: usage.ri_proc_start_abstime, ticks: ticks,
-                                       timestamp: now, image: image, identity: identity)
             } else {
                 identity = Identity(pid: pid)
-                cpu = fallback[pid] ?? 0
             }
-
+            current[pid] = Counter(start: usage.ri_proc_start_abstime, ticks: ticks,
+                                   timestamp: now, image: image, identity: identity)
             groups[identity.key, default: makeGroup(identity)]
-                .add(pid: pid, memory: usage?.ri_phys_footprint ?? 0, cpu: cpu, gpu: gpu)
+                .add(pid: pid, memory: usage.ri_phys_footprint, cpu: cpu, gpu: gpu)
+        }
+
+        // Only ask ps about the subset for which native counters were denied.
+        let fallback = protectedCPU.read(pids: protected)
+        for pid in protected {
+            let gpu = gpuActivity?[pid] ?? 0
+            guard gpu > 0 || fallback[pid] != nil else { continue }
+            let identity = Identity(pid: pid)
+            groups[identity.key, default: makeGroup(identity)]
+                .add(pid: pid, memory: 0, cpu: fallback[pid] ?? 0, gpu: gpu)
         }
 
         counters = current

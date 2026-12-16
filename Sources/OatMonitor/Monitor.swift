@@ -18,14 +18,23 @@ private actor SamplerWorker {
 @MainActor
 final class Monitor: ObservableObject {
     @Published private(set) var report: Report?
-    @Published private(set) var history: [SamplePoint] = []
+    private(set) var history: [SamplePoint] = []
     @Published private(set) var paused = false
-    @Published private(set) var targets: [String: NSRunningApplication] = [:]
+    private(set) var targets: [String: NSRunningApplication] = [:]
     @Published var pinned = false {
         didSet {
             NSApp.mainWindow?.level = pinned ? .floating : .normal
         }
     }
+    private(set) var visible = true
+    var interval: Int { ProcessInfo.processInfo.isLowPowerModeEnabled ? 10 : 5 }
+
+    func visibilityChanged(_ visible: Bool) {
+        guard visible != self.visible else { return }
+        self.visible = visible
+        if visible { start() } else { stop() }
+    }
+
     private var loop: Task<Void, Never>?
 
     var suggested: [AppReading] {
@@ -47,7 +56,7 @@ final class Monitor: ObservableObject {
     }
 
     func start() {
-        guard loop == nil, !paused else { return }
+        guard loop == nil, visible, !paused else { return }
         history.removeAll()
         loop = Task { [weak self] in
             let worker = SamplerWorker()
@@ -56,7 +65,7 @@ final class Monitor: ObservableObject {
                 let reading = await worker.reading()
                 guard !Task.isCancelled, let self else { break }
                 accept(reading)
-                try? await Task.sleep(for: .seconds(initial ? 0.75 : 2))
+                try? await Task.sleep(for: .milliseconds(initial ? 900 : interval * 1000), tolerance: .milliseconds(250))
                 initial = false
             }
         }
@@ -66,12 +75,17 @@ final class Monitor: ObservableObject {
         let data = report.snapshot
         var next = history.filter { data.date.timeIntervalSince($0.date) <= 60 }
         next.append(SamplePoint(date: data.date, cpu: data.system.cpuPercent, gpu: data.gpu.utilization))
-        history = Array(next.suffix(32))
-        let running = NSWorkspace.shared.runningApplications
+        history = Array(next.suffix(14))
+        let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        let lookup = Dictionary(regular.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
         var apps: [String: NSRunningApplication] = [:]
-        for app in data.apps where app.bundleURL != nil {
-            if let match = running.first(where: { Self.matches($0, reading: app) }) {
-                apps[app.id] = match
+        for entry in report.memory.leaders + report.cpu.leaders + report.gpu.leaders {
+            guard let app = entry.app, app.bundleURL != nil, apps[app.id] == nil else { continue }
+            for pid in app.pids {
+                if let target = lookup[pid], Self.matches(target, reading: app) {
+                    apps[app.id] = target
+                    break
+                }
             }
         }
         targets = apps
@@ -108,6 +122,18 @@ struct MonitorApp: App {
                     model.start()
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { notification in
+                    guard let window = notification.object as? NSWindow,
+                          window.identifier?.rawValue == "nuomi" || window.title == "糯米监视器",
+                          window.sheetParent == nil else { return }
+                    model.visibilityChanged(window.occlusionState.contains(.visible) && !window.isMiniaturized)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in
+                    model.visibilityChanged(false)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in
+                    model.visibilityChanged(NSApp.windows.contains { $0.title == "糯米监视器" && $0.occlusionState.contains(.visible) })
                 }
                 .onDisappear { model.stop() }
         }

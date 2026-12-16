@@ -66,7 +66,7 @@ struct Dashboard: View {
             Text("糯米监视器").font(.soft(17, .bold))
             Spacer()
             Circle().fill(model.paused ? Palette.muted : Palette.green).frame(width: 7)
-            Text(model.paused ? "已暂停" : "每 2 秒更新")
+            Text(model.paused ? "已暂停" : "每 \(model.interval) 秒更新")
                 .font(.soft(12.5)).foregroundStyle(Palette.muted)
             IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
                        label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 13) {

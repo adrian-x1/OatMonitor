@@ -64,9 +64,12 @@ extension Font {
 
 extension View {
     func panel(_ color: Color = Palette.paper, border: Color = Palette.border, radius: CGFloat = 22) -> some View {
-        background(color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(border, lineWidth: 1))
-            .shadow(color: Color(0xAB6938).opacity(0.045), radius: 5, y: 3)
+        background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(color)
+                .shadow(color: Color(0xAB6938).opacity(0.045), radius: 5, y: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(border, lineWidth: 1))
     }
 }
 
@@ -84,9 +87,21 @@ enum Art {
     @MainActor static func icon(_ url: URL) -> NSImage {
         let key = url.path as NSString
         if let cached = icons.object(forKey: key) { return cached }
-        icons.countLimit = 48
-        let icon = NSWorkspace.shared.icon(forFile: url.path)
-        icon.size = .init(width: 48, height: 48)
+        icons.countLimit = 20
+        let source = NSWorkspace.shared.icon(forFile: url.path)
+        let rect = NSRect(x: 0, y: 0, width: 72, height: 72)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 72, pixelsHigh: 72,
+                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                          isPlanar: false, colorSpaceName: .deviceRGB,
+                                          bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        source.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+        let icon = NSImage(size: rect.size)
+        icon.addRepresentation(rep)
         icons.setObject(icon, forKey: key)
         return icon
     }

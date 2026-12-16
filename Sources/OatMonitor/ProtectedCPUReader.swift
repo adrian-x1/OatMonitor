@@ -16,11 +16,15 @@ final class ProtectedCPUReader {
         self.cores = Double(max(1, cores))
     }
 
-    func read() -> [Int32: Double] {
+    func read(pids: [Int32]) -> [Int32: Double] {
+        guard !pids.isEmpty else {
+            previous.removeAll()
+            return [:]
+        }
         let output = Pipe()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "pid=,time=,lstart="]
+        process.arguments = ["-p", pids.map(String.init).joined(separator: ","), "-o", "pid=,time=,lstart="]
         process.environment = ["LC_ALL": "C"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
