@@ -37,10 +37,6 @@ final class Monitor: ObservableObject {
 
     private var loop: Task<Void, Never>?
 
-    var suggested: [AppReading] {
-        report?.suggestions(eligible: Set(targets.keys)) ?? []
-    }
-
     func togglePause() {
         paused.toggle()
         if paused {
@@ -115,7 +111,7 @@ struct MonitorApp: App {
     var body: some Scene {
         Window("糯米监视器", id: "nuomi") {
             Dashboard(model: model)
-                .frame(minWidth: 848, idealWidth: 946, maxWidth: 1280, minHeight: 650, idealHeight: 690, maxHeight: 800)
+                .frame(minWidth: 848, idealWidth: 946, maxWidth: 1280, minHeight: 680, idealHeight: 708, maxHeight: 800)
                 .background(Palette.canvas.ignoresSafeArea())
                 .preferredColorScheme(.light)
                 .onAppear {
@@ -137,7 +133,7 @@ struct MonitorApp: App {
                 }
                 .onDisappear { model.stop() }
         }
-        .defaultSize(width: 946, height: 690)
+        .defaultSize(width: 946, height: 708)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {

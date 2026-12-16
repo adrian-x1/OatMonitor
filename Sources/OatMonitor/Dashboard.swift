@@ -21,6 +21,7 @@ private struct PanelSelection: Identifiable {
 
 struct Dashboard: View {
     @ObservedObject var model: Monitor
+    @AppStorage("wheel") private var wheel = false
     @State private var selection: PanelSelection?
 
     var body: some View {
@@ -65,8 +66,15 @@ struct Dashboard: View {
                 .accessibilityHidden(true)
             Text("糯米监视器").font(.soft(17, .bold))
             Spacer()
+            HStack(spacing: 2) {
+                viewTab(false, title: "列表", icon: "list.bullet")
+                viewTab(true, title: "轮盘", icon: "chart.pie.fill")
+            }
+            .padding(3)
+            .background(Color(0xF0E6DA), in: Capsule())
+            Spacer()
             Circle().fill(model.paused ? Palette.muted : Palette.green).frame(width: 7)
-            Text(model.paused ? "已暂停" : "每 \(model.interval) 秒更新")
+            Text(model.paused ? "已暂停" : "\(model.interval) 秒")
                 .font(.soft(12.5)).foregroundStyle(Palette.muted)
             IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
                        label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 13) {
@@ -80,6 +88,22 @@ struct Dashboard: View {
         }
         .padding(.leading, 74)
         .frame(height: 56)
+    }
+
+    private func viewTab(_ mode: Bool, title: String, icon: String) -> some View {
+        Button { wheel = mode } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                Text(title)
+            }
+            .font(.soft(12.5, .semibold))
+            .frame(width: 74, height: 26)
+            .foregroundStyle(wheel == mode ? Palette.cherry : Palette.muted)
+            .background(wheel == mode ? Palette.paper : .clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(wheel == mode ? .isSelected : [])
     }
 
     private func rankings(_ report: Report) -> some View {
@@ -100,13 +124,14 @@ struct Dashboard: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Capsule().fill(resource.color).frame(width: 5, height: 16)
-                Text(resource.rawValue).font(.soft(16, .bold))
+                Text(wheel ? ranking.chartTitle : resource.rawValue).font(.soft(16, .bold))
                 Spacer()
-                IconButton(symbol: "questionmark.circle", label: "查看\(resource.rawValue)的统计方式", size: 14) { show(.about) }
+
             }
             .padding(.leading, 10)
             .padding(.trailing, 3)
-            .padding(.bottom, 6)
+            .frame(height: 24)
+            .padding(.bottom, 5)
 
             if ranking.items.isEmpty {
                 VStack(spacing: 12) {
@@ -115,6 +140,8 @@ struct Dashboard: View {
                         .foregroundStyle(resource.color)
                     Text(emptyText(ranking)).font(.soft(13)).foregroundStyle(Palette.muted)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if wheel {
+                WheelColumn(ranking: ranking) { show(.app($0)) }
             } else {
                 ForEach(ranking.leaders) { item in
                     RankRow(item: item, resource: resource, peak: ranking.maximum) {
@@ -158,17 +185,11 @@ struct Dashboard: View {
             Image(systemName: "lightbulb.max.fill")
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(Color(0xB27849), Color(0xFFB445))
-                .font(.soft(23, .bold))
-                .frame(width: 44, height: 44)
+                .font(.soft(18, .bold))
+                .frame(width: 32, height: 32)
                 .background(.white.opacity(0.8), in: Circle())
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(report.headline).font(.soft(15.5, .bold))
-                Text(report.hint(first: model.suggested.first))
-                    .font(.soft(13)).foregroundStyle(Color(0x765A4B))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(report.headline).font(.soft(14.5, .semibold))
             Spacer(minLength: 4)
             Button { show(.advice) } label: {
                 HStack(spacing: 7) {
@@ -178,7 +199,7 @@ struct Dashboard: View {
             }.buttonStyle(CapsuleAction(primary: true))
         }
         .padding(.horizontal, 19)
-        .frame(height: 85)
+        .frame(height: 60)
         .panel(Color(0xFFF0E6), border: Color(0xF2D9C5))
     }
 }

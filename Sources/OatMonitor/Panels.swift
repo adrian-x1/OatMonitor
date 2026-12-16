@@ -16,8 +16,8 @@ struct ManagementPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             PanelTitle(title: selected == nil ? "清理建议" : "占用详情")
-            Text(selected == nil ? report.headline + "。以下只列出占用较多、可以正常退出的应用。" :
-                    "数据取自 \(report.snapshot.date.formatted(date: .omitted, time: .standard)) 的采样。")
+            Text(selected == nil ? report.headline :
+                    "采样于 \(report.snapshot.date.formatted(date: .omitted, time: .standard))")
                 .font(.soft(13.5))
             if choices.isEmpty {
                 Text("没有需要优先处理的普通应用。请保留系统服务。")
@@ -57,7 +57,7 @@ struct ManagementPanel: View {
             if !notice.isEmpty {
                 Text(notice).font(.soft(13, .semibold)).foregroundStyle(Palette.cherry)
             }
-            Text("内存足迹可能包含压缩和共享资源，实际腾出的空间会有差异。")
+            Text("实际释放量可能小于内存足迹。")
                 .font(.soft(12.5)).foregroundStyle(Palette.muted)
         }
         .foregroundStyle(Palette.ink)
@@ -106,12 +106,11 @@ struct InfoPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             PanelTitle(title: "如何读这张表")
-            info("内存压力", "看 macOS 报告的压力等级。正常时无需为了降低占用率而关应用。可用量包括可回收缓存，交换空间是已写入磁盘的量。")
-            info("统一内存", "CPU 和 GPU 共享同一池内存。GPU 卡片显示驱动正在使用的部分，不能把它与已用内存相加，也无法据此精确拆出 CPU 独占量。")
-            info("内存占用", "应用按可读取的进程足迹合并，包括辅助进程。受保护进程的内存可能不可读。压缩和共享会影响合计，因此榜单之和可能与整机已用量不同。")
-            info("CPU 占用", "全机所有核合计为 100%。其他占用还包含系统开销和未能归属的部分。不同计数器的采样时点有细微差异。")
-            info("GPU 时间占比", "上方是整机利用率。下方按可读取的 GPU 队列时间分摊至 100%，可能有重叠或等待。WindowServer 为所有窗口合成画面。")
-            info("排行与趋势", "每列最多列 5 项，进度条以该列第一名为参照。其余合为其他占用。点应用看详情。两条曲线显示最近最多 60 秒的利用率。")
+            info("内存压力", "取自 macOS。可用量包含可回收缓存。压力正常时无需清理。")
+            info("统一内存", "CPU 和 GPU 共享内存，无法精确拆分。GPU 驱动在用内存已包含在整机内存里。")
+            info("内存足迹", "合并应用和辅助进程。压缩、共享及受保护进程会造成榜单总量与实际已用内存的差异。")
+            info("CPU 与 GPU", "CPU 以整机为 100%。GPU 榜按可读队列时间占比分配，含重叠或等待，与上方利用率不同。")
+            info("列表与轮盘", "列表横条以第一名为参照。轮盘每列合计 100%，悬停看原值。点击应用可查看建议。")
             Text("最近采样  \(report.snapshot.date.formatted(date: .omitted, time: .standard))     ·     数据仅在本机处理")
                 .font(.soft(12)).foregroundStyle(Palette.muted)
         }

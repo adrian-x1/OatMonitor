@@ -131,18 +131,4 @@ struct Report {
         case .unknown: "暂时读不到内存压力"
         }
     }
-
-    func hint(first: AppReading?) -> String {
-        if snapshot.system.pressure == .normal, (snapshot.gpu.utilization ?? 0) >= 85,
-           let app = gpu.leaders.compactMap(\.app).first(where: { $0.bundleURL != nil }) {
-            return "GPU 较忙。\(app.name) 的 GPU 活动较多，可以先减少动态画面或降低帧率。"
-        }
-        if snapshot.system.pressure == .normal, (snapshot.system.cpuPercent ?? 0) >= 80,
-           let app = cpu.leaders.compactMap(\.app).first {
-            return "CPU 较忙。先检查 \(app.name) 正在运行的任务，暂停不急用的工作。"
-        }
-        guard let first else { return "需要腾空间时，可以先关闭闲置的标签页或文档，再观察压力变化。" }
-        let prefix = snapshot.system.pressure == .normal ? "想腾出空间的话，" : ""
-        return "\(prefix)可以先看看 \(first.name)（\(bytes(first.memoryBytes))）。\(detail(for: first))"
-    }
 }
