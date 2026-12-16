@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuPanel: View {
     static let size = NSSize(width: 368, height: 532)
+    static let cornerRadius: CGFloat = 28
     @ObservedObject var model: Monitor
     let expand: () -> Void
     let more: () -> Void
@@ -56,7 +57,7 @@ struct MenuPanel: View {
         .padding(14)
         .frame(width: Self.size.width, height: Self.size.height)
         .foregroundStyle(Palette.ink)
-        .background(Palette.canvas.ignoresSafeArea())
+        .background { GlassSurface(cornerRadius: Self.cornerRadius) }
         .environment(\.colorScheme, tech ? .dark : .light)
         .onChange(of: tech) { _, value in appearanceChanged(value) }
     }
@@ -68,13 +69,7 @@ struct MenuPanel: View {
         } label: {
             content()
                 .frame(maxWidth: .infinity)
-                .background(kind.color.opacity(kind == .memory ? 0.09 : 0.05))
-                .background(Palette.paper)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(resource == kind ? kind.color : Palette.border, lineWidth: resource == kind ? 1.5 : 1)
-                }
+                .panel(tint: kind.color, selected: resource == kind, radius: 16)
                 .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
@@ -102,8 +97,8 @@ struct MenuPanel: View {
                 }.monospacedDigit()
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Palette.border)
-                        Capsule().fill(Palette.rose).frame(width: geo.size.width * (memory?.fraction ?? 0))
+                        Capsule().fill(Palette.rail)
+                        Capsule().fill(Palette.memoryGradient).frame(width: geo.size.width * (memory?.fraction ?? 0))
                     }
                 }.frame(height: 6)
             }

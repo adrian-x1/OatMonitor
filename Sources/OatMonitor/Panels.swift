@@ -49,7 +49,7 @@ struct ManagementPanel: View {
         .foregroundStyle(Palette.ink)
         .padding(23)
         .frame(width: 518)
-        .background(Palette.canvas)
+        .presentationBackground { GlassSurface() }
         .alert("要退出「\(pending?.name ?? "")」吗？", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { app in
@@ -104,7 +104,7 @@ struct InfoPanel: View {
         .padding(24)
         .frame(width: 505)
         .foregroundStyle(Palette.ink)
-        .background(Palette.canvas)
+        .presentationBackground { GlassSurface() }
     }
 
     private func info(_ title: String, _ text: String) -> some View {

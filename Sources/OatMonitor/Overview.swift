@@ -70,9 +70,9 @@ private struct MemoryCard: View {
             GeometryReader { g in
                 let fraction = memory?.fraction ?? 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(0xF4DCD6, 0x203C5A))
+                    Capsule().fill(Palette.rail)
                     if fraction > 0 {
-                        Capsule().fill(LinearGradient(colors: [Color(0xFFA689, 0x377BFE), Color(0xF6819D, 0x3DEBFE)], startPoint: .leading, endPoint: .trailing))
+                        Capsule().fill(Palette.memoryGradient)
                             .frame(width: g.size.width * fraction)
                     }
                 }
@@ -97,11 +97,7 @@ private struct MemoryCard: View {
         .padding(.top, 10)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [Color(0xFFF9F1, 0x0D1F35), Color(0xFFE9E5, 0x10294C)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .panel(.clear, border: Color(0xF0D5C9, 0x185774))
+        .panel(tint: Palette.rose)
     }
 }
 
@@ -149,7 +145,7 @@ private struct ProcessorCard: View {
         .padding(.top, 20)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .panel(cpu ? Color(0xFFFBF2, 0x10213D) : Color(0xFCF9FF, 0x1B1C3C), border: cpu ? Color(0xF2DEC3, 0x224574) : Color(0xEADFF1, 0x40366B))
+        .panel(tint: resource.color)
     }
 }
 

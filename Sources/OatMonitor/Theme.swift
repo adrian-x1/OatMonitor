@@ -19,14 +19,17 @@ extension Color {
 enum Palette {
     static let canvas = Color(0xFBF5EA, 0x070F20)
     static let paper = Color(0xFFFDFA, 0x101D33)
-    static let ink = Color(0x513A32, 0xEDF6FF)
-    static let muted = Color(0x856B5C, 0x9BB2CF)
-    static let border = Color(0xEDDFCF, 0x243A59)
-    static let rail = Color(0xF3EDE5, 0x203452)
-    static let rose = Color(0xE77490, 0x3FE7FB)
-    static let cherry = Color(0xA4425D, 0x71F6FF)
+    static let ink = Color(0x442F2A, 0xF2F8FF)
+    static let muted = Color(0x674D42, 0xC0D4EE)
+    static let border = Color(0x8C5E44, 0xBEDBFF).opacity(0.19)
+    static let rail = Color(0x78442D, 0xABCCFF).opacity(0.14)
+    static let rose = Color(0xDB587B, 0x3FE7FB)
+    static let cherry = Color(0x932B49, 0x71F6FF)
     static let mint = Color(0x407658, 0x62F9B8)
     static let green = Color(0x78B792, 0x3BF2B3)
+    static let memoryGradient = LinearGradient(
+        colors: [Color(0xF88C6B, 0x4286FF), Color(0xE95786, 0x3DEBFE)],
+        startPoint: .leading, endPoint: .trailing)
 }
 
 extension Resource {
@@ -68,17 +71,6 @@ extension Pressure {
 extension Font {
     static func soft(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
         .system(size: size, weight: weight, design: .rounded)
-    }
-}
-
-extension View {
-    func panel(_ color: Color = Palette.paper, border: Color = Palette.border, radius: CGFloat = 22) -> some View {
-        background {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(color)
-                .shadow(color: Color(0xAB6938).opacity(0.045), radius: 5, y: 3)
-        }
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(border, lineWidth: 1))
     }
 }
 

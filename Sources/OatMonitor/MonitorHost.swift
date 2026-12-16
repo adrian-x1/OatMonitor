@@ -134,7 +134,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             main.identifier = .init("nuomi")
             main.titlebarAppearsTransparent = true
             main.titleVisibility = .hidden
-            main.backgroundColor = NSColor(Palette.canvas)
+            main.isOpaque = false
+            main.backgroundColor = .clear
+            main.hasShadow = true
             main.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             main.level = model.pinned ? .floating : .normal
             let root = DashboardHost(model: model) { [weak self] in self?.applyAppearance($0) }
@@ -258,7 +260,6 @@ private struct DashboardHost: View {
     @AppStorage("tech") private var tech = false
     var body: some View {
         Dashboard(model: model, tech: $tech)
-            .background(Palette.canvas.ignoresSafeArea())
             .environment(\.colorScheme, tech ? .dark : .light)
             .onChange(of: tech) { _, value in appearanceChanged(value) }
     }

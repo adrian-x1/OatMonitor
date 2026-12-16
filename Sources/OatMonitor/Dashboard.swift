@@ -41,6 +41,7 @@ struct Dashboard: View {
         .foregroundStyle(Palette.ink)
         .padding(.horizontal, 22)
         .padding(.bottom, 20)
+        .background { GlassSurface() }
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $selection) { item in
             switch item.page {
@@ -72,7 +73,7 @@ struct Dashboard: View {
                 viewTab(true, title: "轮盘", icon: "chart.pie.fill")
             }
             .padding(3)
-            .background(Color(0xF0E6DA, 0x1A2C46), in: Capsule())
+            .background(Palette.rail, in: Capsule())
             Spacer()
             Button { tech.toggle() } label: {
                 HStack(spacing: 5) {
