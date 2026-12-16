@@ -6,10 +6,17 @@
 
 打开 [糯米监视器.app](dist/糯米监视器.app)，在 macOS 菜单栏查看内存占用率和 CPU、GPU 温度。内存压力升高时圆环内会出现感叹号。
 
-- **单击**打开面板。点内存、CPU 或 GPU 卡片切换下方排行，点列表或轮盘图标切换显示方式。两张温度卡片显示最近一分钟的变化。
-- **右键**打开快捷菜单，可切到「菜单栏仅显示温度」、暂停监测、打开主窗口或退出。面板右上角的「…」也能打开这个菜单。
-- 点太阳或月亮切换奶油与科技主题。面板和主窗口共用主题，分别记住列表或轮盘偏好。偏好只保存在当前用户下。
-- 点展开箭头可同时查看三栏排行。主窗口的图钉可置顶。按 ⌘W 关闭主窗口后，菜单栏继续监测。应用不会自动设置登录时启动。
+- **单击**打开面板。点内存、CPU 或 GPU 卡片切换下方排行，点列表或轮盘图标切换显示方式。两张温度卡片显示最近一分钟的变化。菜单栏空间不足时，可在系统的「«」里找图标。
+- 面板留在打开它的屏幕上。再点图标、按 Esc 或在任意屏幕上点面板外部都会收起面板。切换应用、空间、显示器配置和屏幕休眠时也会收起。
+- **右键**打开快捷菜单，可切到「菜单栏仅显示温度」、设置「登录时启动」、暂停监测、打开主窗口或退出。面板右上角的「…」也能打开这个菜单。
+- 点太阳或月亮切换奶油与科技主题。macOS 26 及以上使用原生液态玻璃，早期系统使用半透明材质。启用「减少透明度」或「增强对比度」时使用实色底。面板和主窗口共用主题，分别记住列表或轮盘偏好。
+- 点展开箭头可同时查看三栏排行。主窗口的图钉可置顶。按 ⌘W 关闭主窗口后，菜单栏继续监测。
+
+## 登录时启动
+
+勾选「登录时启动」后，当前用户登录 macOS 时只启动菜单栏监测，不弹出主窗口和面板。如需系统批准，点「登录时启动（需批准）…」前往系统设置。退出应用只结束本次运行。取消勾选或在「系统设置 → 通用 → 登录项与扩展」关闭，可停止以后自动启动。
+
+登录项由系统管理，直接关联当前应用包。若计划移动或删除应用，建议先取消勾选，移动后从新位置打开并重新启用。
 
 ## 看懂占用
 
@@ -31,13 +38,16 @@
 
 ## 开发与校验
 
-在已配有 Xcode 的 Mac 上执行以下命令。构建脚本会在项目 dist 里生成本地临时签名的应用，不写入“应用程序”目录。
+在已配有 macOS 26 或更新 SDK 的 Xcode 环境中执行以下命令。构建脚本会在项目 dist 里生成本地临时签名的应用，不写入“应用程序”目录。
 
 ~~~sh
 swift test
 swift run OatMonitor --sample
 ./build.sh
 open "dist/糯米监视器.app"
+"dist/糯米监视器.app/Contents/MacOS/OatMonitor" --login-item status
 ~~~
+
+菜单栏的窗口与关闭行为参考了 [Stats](https://github.com/exelban/stats/blob/master/Kit/module/popup.swift)、[Ice](https://github.com/jordanbaird/Ice/blob/main/Ice/MenuBar/Search/MenuBarSearchPanel.swift) 和 [AppKit 事件监视指南](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/MonitoringEvents/MonitoringEvents.html)。登录项通过系统的 `SMAppService.mainApp` 管理，参考 [LaunchAtLogin-Modern](https://github.com/sindresorhus/LaunchAtLogin-Modern)。
 
 [小兔插画与生成提示词](Artwork/README.md) 随源码保留。科技主题的芯片、刻度和图表由代码静态绘制。
