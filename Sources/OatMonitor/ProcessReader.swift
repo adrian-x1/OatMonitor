@@ -48,11 +48,13 @@ final class ProcessReader {
         }
     }
 
+    private let protectedCPU = ProtectedCPUReader()
     private let cores = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
     private var counters: [Int32: Counter] = [:]
     private var displayNames: [String: String] = [:]
 
     func read(gpuActivity: [Int32: Double]?) -> [AppReading] {
+        let fallback = protectedCPU.read()
         var current: [Int32: Counter] = [:]
         current.reserveCapacity(counters.count)
         var groups: [String: Group] = [:]
@@ -63,7 +65,7 @@ final class ProcessReader {
             let gpu = gpuActivity?[pid] ?? 0
             let usage = Self.usage(pid)
             // A protected process (e.g. WindowServer) can still have visible GPU work.
-            guard usage != nil || gpu > 0 else { continue }
+            guard usage != nil || gpu > 0 || fallback[pid] != nil else { continue }
 
             var cpu = 0.0
             let identity: Identity
@@ -86,6 +88,7 @@ final class ProcessReader {
                                        timestamp: now, image: image, identity: identity)
             } else {
                 identity = Identity(pid: pid)
+                cpu = fallback[pid] ?? 0
             }
 
             groups[identity.key, default: makeGroup(identity)]
