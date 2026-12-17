@@ -4,13 +4,42 @@
 
 ## 使用
 
-打开 [糯米监视器.app](dist/糯米监视器.app)，在 macOS 菜单栏查看内存占用率和 CPU、GPU 温度。内存压力升高时圆环内会出现感叹号。
+打开 [糯米监视器.app](dist/糯米监视器.app)，菜单栏显示内存占用率和一个温度。温度取 CPU、GPU 两个温区均值中的较高值，展开后仍能分别查看。内存压力升高时圆环内会出现感叹号。
 
 - **单击**打开面板。点内存、CPU 或 GPU 卡片切换下方排行，点列表或轮盘图标切换显示方式。两张温度卡片显示最近一分钟的变化。菜单栏空间不足时，可在系统的「«」里找图标。
 - 面板留在打开它的屏幕上。再点图标、按 Esc 或在任意屏幕上点面板外部都会收起面板。切换应用、空间、显示器配置和屏幕休眠时也会收起。
 - **右键**打开快捷菜单，可切到「菜单栏仅显示温度」、设置「登录时启动」、暂停监测、打开主窗口或退出。面板右上角的「…」也能打开这个菜单。
 - 点太阳或月亮切换奶油与科技主题。macOS 26 及以上使用原生液态玻璃，早期系统使用半透明材质。启用「减少透明度」或「增强对比度」时使用实色底。面板和主窗口共用主题，分别记住列表或轮盘偏好。
 - 点展开箭头可同时查看三栏排行。主窗口的图钉可置顶。按 ⌘W 关闭主窗口后，菜单栏继续监测。
+
+## 双风扇控制
+
+点菜单栏图标，选择面板顶部的风扇图标。当前调速功能仅适配本机同款 M5 Pro（Mac17,9，双风扇）。只看 RPM 无需管理员权限。请先让 iFan 等其他风扇工具回到系统控制，避免两个应用同时调速。
+
+| 模式 | 行为 |
+| --- | --- |
+| 系统 | 默认由 macOS 调节。显示实际转速和占最高转速的百分比，空闲时可为零。 |
+| 最大 | 两侧均使用各自硬件报告的最高转速，风噪和耗电会增加。 |
+| 手动 | 左右两侧分别拖动滑块。RPM 是实际读数，百分比是目标值。范围受硬件最低、最高转速约束，不能强制停转。 |
+
+从系统切换到手动时从 70% 开始，若当前实测比例更高则保留较高值。拖动时合并连续请求，每秒最多发四次。收起风扇页会停止面板读数刷新，已选控制模式继续生效。只打开风扇页不会扫描进程排行。点「系统」或退出糯米即可交还控制，下次启动仍为系统模式。
+
+### 首次授权与恢复
+
+首次选择「最大」或「手动」时，macOS 会要求管理员批准安装本地助手。安装记录绑定当前登录用户和应用签名。同一版本正常切换不需要重复授权。更换构建、撤销授权或删除助手后可能需重新批准。若助手无法连接，请检查「系统设置 → 通用 → 登录项与扩展」中后台项目的许可。
+
+- 助手仅处理双风扇转速、心跳与交还控制。助手位于 `/Library/PrivilegedHelperTools/local.nuomi.OatMonitor.FanService`，启动配置位于 `/Library/LaunchDaemons/local.nuomi.OatMonitor.FanService.plist`。服务按需启动，无活动会话约 20 秒后退出。安装需要写入系统目录，其他用户无权通过这份助手控制风扇。
+- 正常退出、进程失联、系统休眠或切换用户时交还系统。主程序每 2 秒发送心跳，助手独立检查，约 6–7 秒没有心跳即尝试交还。写入前有临时标记，助手本身异常退出时由 launchd 重新启动并尝试恢复。恢复失败时保留标记并重试。
+- 调速期间助手每秒检查模式、转速和温度。探头数据不完整、代表性探头达到 95°C、系统热状态严重或任一侧持续 10 秒没有转动，都会触发交还。这些是应用的保守保护条件。固件拒绝写入或系统服务停用仍可能导致恢复失败。
+- 调速逻辑参考 [Stats 的 SMC 实现](https://github.com/exelban/stats/blob/master/SMC/smc.swift) 和 [Stats 的辅助进程](https://github.com/exelban/stats/blob/master/SMC/Helper/main.swift)，并对照 [MacFan 的 M5 Pro 实机记录](https://github.com/alvinmr/macfan/pull/11) 核对大小写及交还操作。
+
+### 移除风扇助手
+
+先切到「系统」，确认两侧已交还并退出糯米。在项目目录中运行以下命令即可移除专用助手和启动配置，保留糯米的登录项、主题和资源监测功能。脚本检测到未恢复的控制会话时会停止。
+
+~~~sh
+/bin/zsh Packaging/remove-fan-helper.zsh
+~~~
 
 ## 登录时启动
 
@@ -47,6 +76,8 @@ swift run OatMonitor --sample
 open "dist/糯米监视器.app"
 "dist/糯米监视器.app/Contents/MacOS/OatMonitor" --login-item status
 ~~~
+
+可选的跨进程回归测试使用 `python3 QA/FanRecovery/check.py`。它只在当前登录会话启动临时测试服务，使用模拟风扇和只读温度，验证客户端退出、强制终止、卡死、助手异常终止及签名不匹配的行为。测试结束后卸载临时服务。
 
 菜单栏的窗口与关闭行为参考了 [Stats](https://github.com/exelban/stats/blob/master/Kit/module/popup.swift)、[Ice](https://github.com/jordanbaird/Ice/blob/main/Ice/MenuBar/Search/MenuBarSearchPanel.swift) 和 [AppKit 事件监视指南](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/MonitoringEvents/MonitoringEvents.html)。登录项通过系统的 `SMAppService.mainApp` 管理，参考 [LaunchAtLogin-Modern](https://github.com/sindresorhus/LaunchAtLogin-Modern)。
 
