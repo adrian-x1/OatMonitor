@@ -74,11 +74,20 @@ private final class FanConnection: FanLink {
 
 @MainActor
 final class FanController: ObservableObject {
-    @Published private(set) var mode: FanMode = .system
+    @Published private(set) var mode: FanMode = .system {
+        didSet { if oldValue != mode { onModeChange?() } }
+    }
     @Published private(set) var readings: [FanReading] = []
+    @Published private(set) var fresh = false
     @Published private(set) var percentages: [Double] = [70, 70]
     @Published private(set) var busy = false
     @Published private var note: String?
+    var onModeChange: (() -> Void)?
+    var onReadingsChange: (() -> Void)?
+    var activeMaxRPM: Int? {
+        let peak = readings.map(\.rpm).max() ?? 0
+        return peak > 0 ? peak : nil
+    }
     private var externalControl: Bool {
         mode == .system && !busy && readings.contains(where: { $0.mode != 0 })
     }
@@ -86,12 +95,16 @@ final class FanController: ObservableObject {
         if externalControl { return "尚未交还系统，请检查其他风扇工具" }
         return note
     }
-    var canControl: Bool { readings.count == 2 && !externalControl }
+    var canControl: Bool { fresh && readings.count == 2 && !externalControl }
+    var showsControlAvailable: Bool { readings.count == 2 && !externalControl }
 
     private let read: () async throws -> [FanReading]
     private let connect: () async throws -> FanLink
     private var link: FanLink?
     private var observing: Task<Void, Never>?
+    private var panelVisible = false
+    private var statusMonitoring = false
+    private var observingFast = false
     private var pulse: Task<Void, Never>?
     private var sender: Task<Void, Never>?
     private var session = UUID()
@@ -116,26 +129,53 @@ final class FanController: ObservableObject {
     }
 
     func setVisible(_ visible: Bool) {
-        if !visible {
+        guard panelVisible != visible else { return }
+        panelVisible = visible
+        fresh = false
+        syncObserving(restartImmediately: visible)
+    }
+
+    func setStatusMonitoring(_ enabled: Bool) {
+        guard statusMonitoring != enabled else { return }
+        statusMonitoring = enabled
+        syncObserving(restartImmediately: false)
+    }
+
+    private func syncObserving(restartImmediately: Bool) {
+        guard panelVisible || statusMonitoring else {
             observing?.cancel()
             observing = nil
+            observingFast = false
             return
         }
-        guard observing == nil else { return }
-        // Never act on a previous panel's stale values.
-        readings = []
+        let wantFast = panelVisible
+        if observing != nil && !restartImmediately && observingFast == wantFast {
+            return
+        }
+        observing?.cancel()
+        observingFast = wantFast
         observing = Task { [weak self, read] in
             while !Task.isCancelled {
                 let values = try? await read()
                 guard !Task.isCancelled, let self else { return }
                 if let values, values.count == 2 {
-                    if readings != values { readings = values }
+                    let changed = readings != values
+                    if changed { readings = values }
+                    if panelVisible && !fresh { fresh = true }
                     if note == Self.unavailable { note = nil }
+                    if changed { onReadingsChange?() }
                 } else {
-                    stop(Self.unavailable)
-                    readings = []
+                    fresh = false
+                    if panelVisible || mode != .system {
+                        stop(Self.unavailable)
+                    }
+                    if !readings.isEmpty {
+                        readings = []
+                        onReadingsChange?()
+                    }
                 }
-                try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(50))
+                let cadence: Duration = (panelVisible || activeMaxRPM != nil) ? .seconds(1) : .seconds(2)
+                try? await Task.sleep(for: cadence, tolerance: .milliseconds(50))
             }
         }
     }
@@ -155,6 +195,48 @@ final class FanController: ObservableObject {
             sendLatest()
             return
         }
+        connectAndSend()
+    }
+
+    func enterManual(index: Int, percent: Double, linked: Bool) {
+        guard canControl, !busy, percent.isFinite, readings.count == 2,
+              readings.indices.contains(index) else { return }
+        if mode == .manual {
+            if linked { adjustBoth(percent: percent) } else { adjust(index, percent: percent) }
+            return
+        }
+        note = nil
+        var nextTargets = readings.map { reading -> Double in
+            if mode == .maximum { return 100 }
+            let current = (Double(reading.rpm) * 100 / Double(reading.maximum)).rounded(.up)
+            let floor = 100 * Double(reading.minimum) / Double(reading.maximum)
+            return min(100, max(floor, current))
+        }
+        if linked {
+            for i in 0..<2 {
+                let floor = 100 * Double(readings[i].minimum) / Double(readings[i].maximum)
+                nextTargets[i] = min(100, max(floor, percent))
+            }
+        } else {
+            let floor = 100 * Double(readings[index].minimum) / Double(readings[index].maximum)
+            nextTargets[index] = min(100, max(floor, percent))
+        }
+        percentages = nextTargets
+        pending = .manual
+        if link != nil {
+            // Helper is already connected (e.g. Maximum -> Manual): transition
+            // optimistically so a continuous slider drag is never interrupted.
+            // Assigning `mode` triggers `didSet` -> `onModeChange?()`.
+            mode = .manual
+            sendLatest()
+            return
+        }
+        busy = true
+        onModeChange?()
+        connectAndSend()
+    }
+
+    private func connectAndSend() {
         let id = UUID()
         session = id
         Task { [weak self, connect] in
@@ -182,6 +264,26 @@ final class FanController: ObservableObject {
         guard clamped != percentages[index] else { return }
         percentages[index] = clamped
         pending = .manual
+        onModeChange?()
+        sendLatest()
+    }
+
+    func adjustBoth(percent: Double) {
+        guard mode == .manual, !busy, canControl, link != nil, percent.isFinite,
+              readings.count == 2 else { return }
+        var changed = false
+        for index in 0..<2 {
+            let value = readings[index]
+            let limit = 100 * Double(value.minimum) / Double(value.maximum)
+            let clamped = min(100, max(limit, percent))
+            if clamped != percentages[index] {
+                percentages[index] = clamped
+                changed = true
+            }
+        }
+        guard changed else { return }
+        pending = .manual
+        onModeChange?()
         sendLatest()
     }
 

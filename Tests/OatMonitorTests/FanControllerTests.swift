@@ -98,4 +98,145 @@ final class FanControllerTests: XCTestCase {
         XCTAssertFalse(fans.busy)
         XCTAssertEqual(fans.message, "已断开")
     }
+
+    @MainActor func testAdjustBothUpdatesLeftAndRightInOneRequest() async throws {
+        let channel = Channel()
+        let fans = FanController(read: { Self.sample() }, connect: { channel })
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.canControl }
+        fans.select(.manual)
+        try await until { fans.mode == .manual }
+        fans.adjustBoth(percent: 65)
+        try await until { channel.targets.count == 2 }
+        let expected = Int((65.0 * 7826.0 / 100.0).rounded())
+        XCTAssertEqual(channel.targets.last, [expected, expected])
+        fans.adjustBoth(percent: 10)
+        try await until { channel.targets.count == 3 }
+        XCTAssertEqual(channel.targets.last, [2317, 2317])
+    }
+
+    @MainActor func testReopenKeepsLastReadingsWithoutFlickerUntilFreshReadCompletes() async throws {
+        var shouldFail = false
+        var delayRead = false
+        let fans = FanController(read: {
+            if delayRead { try await Task.sleep(for: .milliseconds(80)) }
+            if shouldFail { throw NSError(domain: "test", code: 1) }
+            return Self.sample()
+        }, connect: { Channel() })
+
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.canControl }
+        XCTAssertEqual(fans.readings.count, 2)
+        XCTAssertTrue(fans.fresh)
+        XCTAssertTrue(fans.showsControlAvailable)
+
+        // 关闭再重开（模拟读数尚未返回前的窗口）：保留上次读数用于显示，但 canControl 必须等待新鲜读数
+        delayRead = true
+        fans.setVisible(false)
+        XCTAssertFalse(fans.fresh)
+        fans.setVisible(true)
+        XCTAssertEqual(fans.readings.count, 2)
+        XCTAssertTrue(fans.showsControlAvailable)
+        XCTAssertFalse(fans.canControl)
+
+        // 新鲜读数返回后恢复可控制
+        try await until { fans.canControl }
+        XCTAssertTrue(fans.fresh)
+
+        // 若新鲜读数失败，必须清空旧读数并提示不可用
+        delayRead = false
+        shouldFail = true
+        fans.setVisible(false)
+        fans.setVisible(true)
+        try await until { fans.readings.isEmpty }
+        XCTAssertFalse(fans.canControl)
+        XCTAssertFalse(fans.showsControlAvailable)
+    }
+
+    @MainActor func testStatusMonitoringReportsActiveMaxRPMAndHidesWhenZero() async throws {
+        var rpms = [0, 0]
+        var notifications = 0
+        let fans = FanController(read: {
+            rpms.map { FanReading(rpm: $0, minimum: 2317, maximum: 7826, mode: 0) }
+        }, connect: { Channel() })
+        fans.onReadingsChange = { notifications += 1 }
+        defer { fans.setStatusMonitoring(false); fans.stop() }
+
+        fans.setStatusMonitoring(true)
+        try await until { fans.readings.count == 2 }
+        XCTAssertNil(fans.activeMaxRPM)
+        XCTAssertFalse(fans.fresh) // 后台状态栏采样不得提前解锁手动控制门控
+        XCTAssertFalse(fans.canControl)
+
+        rpms = [2317, 3680]
+        fans.setVisible(true)
+        try await until { fans.activeMaxRPM == 3680 }
+        XCTAssertTrue(fans.fresh)
+        XCTAssertTrue(fans.canControl)
+        XCTAssertGreaterThanOrEqual(notifications, 2)
+
+        // 关闭风扇页但保留状态栏监控时，fresh 重置，读数继续维持
+        fans.setVisible(false)
+        XCTAssertFalse(fans.fresh)
+        XCTAssertEqual(fans.activeMaxRPM, 3680)
+    }
+
+    @MainActor func testEnterManualFromSystemUsesClickedTargetWithoutJumpingTo70() async throws {
+        let channel = Channel()
+        let fans = FanController(read: { Self.sample() }, connect: { channel })
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.canControl }
+
+        // 系统模式下联动点击 45%，应直接按 45% 写入而非跳到默认 70%
+        fans.enterManual(index: 0, percent: 45, linked: true)
+        try await until { fans.mode == .manual && !fans.busy }
+        let expected = Int((45.0 * 7826.0 / 100.0).rounded())
+        XCTAssertEqual(fans.percentages, [45, 45])
+        XCTAssertEqual(channel.targets.last, [expected, expected])
+    }
+
+    @MainActor func testEnterManualFromMaximumSwitchesImmediatelyForContinuousDrag() async throws {
+        let channel = Channel()
+        let fans = FanController(read: { Self.sample() }, connect: { channel })
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.canControl }
+
+        fans.select(.maximum)
+        try await until { fans.mode == .maximum && !fans.busy }
+
+        // 最大模式已有连接：拖动左风扇至 55%（独立模式）时立即切入手动，右风扇保持 100%，且可紧接着继续拖到 50%
+        fans.enterManual(index: 0, percent: 55, linked: false)
+        XCTAssertEqual(fans.mode, .manual)
+        XCTAssertFalse(fans.busy)
+        XCTAssertEqual(fans.percentages, [55, 100])
+
+        fans.adjust(0, percent: 50)
+        try await until {
+            channel.targets.last == [Int((50.0 * 7826.0 / 100.0).rounded()), 7826]
+        }
+    }
+
+    func testFanScrollAccumulatorHandlesMouseWheelTrackpadShiftAndMomentum() {
+        var acc = FanScrollAccumulator(preciseThreshold: 10)
+
+        // 1. 传统有级鼠标滚轮：每格 1%，按住 Shift 为 5%
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: 1, precise: false, inverted: false, momentum: false, ended: false, shift: false), 1)
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -1, precise: false, inverted: false, momentum: false, ended: false, shift: true), -5)
+
+        // 2. 高精度触控板（自然滚动开启）：双指上滑（deltaY < 0）累加满 10pt 进 1%
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -4, precise: true, inverted: true, momentum: false, ended: false, shift: false), 0)
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -7, precise: true, inverted: true, momentum: false, ended: false, shift: false), 1)
+
+        // 3. 高精度触控板横向沿滑块向右滑动（自然滚动下 deltaX > 0）+ Shift：每 10pt 进 5%
+        acc.reset()
+        XCTAssertEqual(acc.consume(deltaX: 12, deltaY: 1, precise: true, inverted: true, momentum: false, ended: false, shift: true), 5)
+
+        // 4. 忽略惯性滚动（momentum）并清空缓冲
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -25, precise: true, inverted: true, momentum: true, ended: false, shift: false), 0)
+        XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -4, precise: true, inverted: true, momentum: false, ended: false, shift: false), 0)
+    }
 }

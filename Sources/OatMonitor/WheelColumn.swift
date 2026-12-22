@@ -31,6 +31,7 @@ struct WheelColumn: View {
     let ranking: Ranking
     let select: (AppReading) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focus: String?
     private var tech: Bool { scheme == .dark }
 
@@ -50,12 +51,17 @@ struct WheelColumn: View {
                             let item = items[active]
                             VStack(spacing: 2) {
                                 AppIcon(app: item.app, size: diameter * 0.22)
-                                let prefix = ranking.resource == .cpu ? "整机 " : ""
-                                Text(prefix + ranking.resource.format(item.value))
-                                    .font(.soft(diameter * (ranking.resource == .cpu ? 0.087 : 0.105), .bold)).monospacedDigit()
+                                Text(ranking.resource.format(item.value))
+                                    .font(.soft(diameter * 0.105, .bold)).monospacedDigit()
                                     .lineLimit(1).minimumScaleFactor(0.72)
                                     .frame(width: diameter * 0.56)
+                                if ranking.resource == .cpu {
+                                    Text("整机")
+                                        .font(.soft(max(9, diameter * 0.062), .semibold))
+                                        .foregroundStyle(Palette.muted)
+                                }
                             }
+                            .allowsHitTesting(false)
                         }
                     }
                     .contentShape(Circle())
@@ -67,22 +73,32 @@ struct WheelColumn: View {
                             let angle = atan2(x, -y) / (2 * .pi)
                             let fraction = angle < 0 ? angle + 1 : angle
                             var boundary = 0.0
-                            focus = items.indices.first { i in
+                            let next = items.indices.first { i in
                                 boundary += shares[i] / 100
                                 return boundary > fraction
                             }.map { items[$0].id }
+                            if next != focus {
+                                focus = next
+                                if next != nil { Haptics.align() }
+                            }
                         case .ended: focus = nil
                         }
                     }
                     .onTapGesture {
-                        if let index = index ?? items.indices.first, let app = items[index].app { select(app) }
+                        if let index = index ?? items.indices.first, let app = items[index].app {
+                            Haptics.tap()
+                            select(app)
+                        }
                     }
                     .accessibilityHidden(true)
                 Spacer(minLength: 2)
                 ForEach(items.indices, id: \.self) { i in
                     let item = items[i]
                     Button {
-                        if let app = item.app { select(app) }
+                        if let app = item.app {
+                            Haptics.tap()
+                            select(app)
+                        }
                     } label: {
                         HStack(spacing: 7) {
                             Circle().fill(colors[i]).frame(width: 8, height: 8)
@@ -95,8 +111,9 @@ struct WheelColumn: View {
                         .frame(height: row)
                         .font(.soft(12.5, .medium))
                         .foregroundStyle(item.app == nil ? Palette.muted : Palette.ink)
-                        .background(index == i ? colors[i].opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                        .background(index == i ? colors[i].opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .contentShape(Rectangle())
+                        .animation(reduceMotion ? nil : Motion.micro, value: index)
                     }
                     .buttonStyle(.plain)
                     .onHover { over in

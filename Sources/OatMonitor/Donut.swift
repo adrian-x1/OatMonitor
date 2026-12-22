@@ -36,10 +36,13 @@ struct Donut: View {
                 var layer = context
                 layer.opacity = selected == nil || selected == index ? 1 : (tech ? 0.32 : 0.42)
                 let ramp = Gradient(colors: tech
-                    ? [color.opacity(0.48), color.opacity(0.82), color]
-                    : [color.opacity(0.88), color, color.opacity(0.94)])
+                    ? [color.opacity(0.48), color.opacity(0.84), color]
+                    : [color.opacity(0.88), color, color.opacity(0.95)])
                 layer.fill(path, with: .radialGradient(ramp, center: .zero, startRadius: inner, endRadius: edge),
                            style: FillStyle(eoFill: true))
+                if selected == index {
+                    layer.stroke(path, with: .color(tech ? .white.opacity(0.55) : .white.opacity(0.75)), lineWidth: 1.0)
+                }
                 start = end
             }
         }

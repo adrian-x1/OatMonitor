@@ -4,8 +4,9 @@ struct MenuPanel: View {
     static let size = NSSize(width: 368, height: 532)
     static let cornerRadius: CGFloat = 28
     @ObservedObject var model: Monitor
+    let keyCoordinator: PanelKeyCoordinator
     let expand: () -> Void
-    let more: () -> Void
+    let more: (NSView?) -> Void
     let dismiss: () -> Void
     let appearanceChanged: (Bool) -> Void
     @AppStorage("tech") private var tech = false
@@ -13,6 +14,10 @@ struct MenuPanel: View {
     @AppStorage("menuResource") private var resource: Resource = .memory
     @AppStorage("menuWheel") private var wheel = false
     @State private var selection: Selection?
+    @State private var confirmQuit = false
+    @State private var moreAnchor = MenuAnchorBox()
+    @Namespace private var modeSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Selection {
         let app: AppReading
@@ -20,112 +25,238 @@ struct MenuPanel: View {
         let target: NSRunningApplication?
     }
 
+    private var fanOverrideBadge: Color? {
+        switch model.fans.mode {
+        case .system: nil
+        case .manual: Palette.rose
+        case .maximum: Palette.hot
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             header
-            if showsFans {
-                FanView(fans: model.fans)
-            } else {
-                overview
+            ZStack {
+                if showsFans {
+                    FanView(fans: model.fans, thermal: model.thermal)
+                        .transition(reduceMotion ? .opacity :
+                                .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                            removal: .move(edge: .trailing).combined(with: .opacity)))
+                } else {
+                    VStack(spacing: 10) {
+                        overview
+                    }
+                    .transition(reduceMotion ? .opacity :
+                            .asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
+                                        removal: .move(edge: .leading).combined(with: .opacity)))
+                }
             }
+            .clipped()
+            .animation(reduceMotion ? nil : Motion.spring, value: showsFans)
         }
-        .padding(14)
+        .padding(12)
         .frame(width: Self.size.width, height: Self.size.height)
         .foregroundStyle(Palette.ink)
         .background { GlassSurface(cornerRadius: Self.cornerRadius) }
         .environment(\.colorScheme, tech ? .dark : .light)
-        .onChange(of: showsFans) { _, value in model.panelVisibilityChanged(!value) }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: tech)
+        .onAppear {
+            keyCoordinator.onShortcut = { shortcut in
+                handleShortcut(shortcut)
+            }
+        }
+        .onChange(of: showsFans) { _, value in
+            if value {
+                confirmQuit = false
+                selection = nil
+            }
+            model.panelVisibilityChanged(!value)
+        }
         .onChange(of: tech) { _, value in appearanceChanged(value) }
     }
 
-    private var header: some View {
-        HStack(spacing: 5) {
+    private func handleShortcut(_ shortcut: PanelShortcut) -> Bool {
+        switch shortcut {
+        case .escape:
+            if confirmQuit {
+                withAnimation(reduceMotion ? nil : Motion.snappy) { confirmQuit = false }
+                return true
+            }
+            if selection != nil {
+                withAnimation(reduceMotion ? nil : Motion.snappy) { selection = nil }
+                return true
+            }
             if showsFans {
-                IconButton(symbol: "chevron.left", label: "返回监测") { showsFans = false }
+                withAnimation(reduceMotion ? nil : Motion.spring) { showsFans = false }
+                return true
+            }
+            return false
+        case .memory:
+            selectResource(.memory)
+            return true
+        case .cpu:
+            selectResource(.cpu)
+            return true
+        case .gpu:
+            selectResource(.gpu)
+            return true
+        case .fans:
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : Motion.spring) {
+                confirmQuit = false
+                selection = nil
+                showsFans.toggle()
+            }
+            return true
+        case .toggleChart:
+            guard !showsFans, selection == nil else { return false }
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : Motion.spring) { wheel.toggle() }
+            return true
+        case .toggleTheme:
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
+            return true
+        case .togglePause:
+            Haptics.tap()
+            model.togglePause()
+            return true
+        case .closeWindow, .quitApp:
+            return false
+        }
+    }
+
+    private func selectResource(_ kind: Resource) {
+        Haptics.tap()
+        withAnimation(reduceMotion ? nil : Motion.snappy) {
+            if showsFans { showsFans = false }
+            confirmQuit = false
+            selection = nil
+            resource = kind
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            if showsFans {
+                IconButton(symbol: "chevron.left", label: "返回监测") {
+                    withAnimation(reduceMotion ? nil : Motion.spring) { showsFans = false }
+                }
                 Text("风扇控制").font(.soft(15, .bold))
                 Spacer()
             } else {
                 Image(systemName: tech ? "atom" : "pawprint.fill")
-                    .font(.soft(16, .bold)).foregroundStyle(Palette.rose)
+                    .font(.soft(16, .bold))
+                    .rotationEffect(.degrees(tech ? 0 : -15))
+                    .foregroundStyle(Palette.rose)
+                    .contentTransition(.symbolEffect(.replace))
                     .padding(.leading, 5)
                 Text("糯米监视器").font(.soft(15, .bold))
-                if model.paused { Text("已暂停").font(.soft(11)).foregroundStyle(Palette.muted) }
+                if model.paused {
+                    Text("已暂停")
+                        .font(.soft(10.5, .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background(Palette.rail, in: Capsule())
+                }
                 Spacer()
-                IconButton(symbol: "fanblades.fill", label: "风扇控制", selected: true, size: 16) {
-                    selection = nil
-                    showsFans = true
+                IconButton(symbol: "fanblades.fill",
+                           label: model.fans.mode == .system ? "风扇控制（F）" : "风扇控制 · \(model.fans.mode.rawValue)（F）",
+                           selected: model.fans.mode != .system,
+                           badge: fanOverrideBadge,
+                           size: 15) {
+                    Haptics.tap()
+                    withAnimation(reduceMotion ? nil : Motion.spring) {
+                        confirmQuit = false
+                        selection = nil
+                        showsFans = true
+                    }
                 }
                 IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
-                           label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 12) {
+                           label: model.paused ? "恢复监测（空格）" : "暂停监测（空格）", selected: model.paused, size: 12) {
+                    Haptics.tap()
                     model.togglePause()
                 }
             }
-            IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题" : "科技主题") {
-                tech.toggle()
+            IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题（T）" : "科技主题（T）") {
+                Haptics.tap()
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
             }
             if !showsFans {
                 IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "打开主窗口", action: expand)
             }
-            IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16, action: more)
+            IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16) {
+                more(moreAnchor.view)
+            }
+            .background { MenuAnchorProbe(box: moreAnchor) }
         }
     }
 
     @ViewBuilder private var overview: some View {
-        card(.memory) { memory }
+        ResourceCard(kind: .memory, selected: resource == .memory, action: { selectResource(.memory) }) {
+            memory
+        }
         HStack(spacing: 10) {
-            card(.cpu) {
-                TempCard(feed: model.thermal, resource: .cpu, load: model.report?.snapshot.system.cpuPercent)
+            ResourceCard(kind: .cpu, selected: resource == .cpu, action: { selectResource(.cpu) }) {
+                TempCard(feed: model.thermal, resource: .cpu, load: model.displayReport?.snapshot.system.cpuPercent)
             }
-            card(.gpu) {
-                TempCard(feed: model.thermal, resource: .gpu, load: model.report?.snapshot.gpu.utilization)
+            ResourceCard(kind: .gpu, selected: resource == .gpu, action: { selectResource(.gpu) }) {
+                TempCard(feed: model.thermal, resource: .gpu, load: model.displayReport?.snapshot.gpu.utilization)
             }
         }
-        if let selection {
-            QuickDetail(app: selection.app, report: selection.report, target: selection.target,
-                        back: { self.selection = nil }, dismiss: dismiss)
-                .id(selection.app.id)
-        } else {
-            rankingPanel
+        ZStack {
+            if let selection {
+                QuickDetail(app: selection.app, report: selection.report,
+                            target: selection.target ?? model.targets[selection.app.id],
+                            back: {
+                                withAnimation(reduceMotion ? nil : Motion.snappy) {
+                                    confirmQuit = false
+                                    self.selection = nil
+                                }
+                            }, dismiss: dismiss, confirm: $confirmQuit)
+                    .id(selection.app.id)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985)))
+            } else {
+                rankingPanel
+                    .transition(.opacity)
+            }
         }
-    }
-
-    private func card<Content: View>(_ kind: Resource, @ViewBuilder content: () -> Content) -> some View {
-        Button {
-            selection = nil
-            resource = kind
-        } label: {
-            content()
-                .frame(maxWidth: .infinity)
-                .panel(tint: kind.color, selected: resource == kind, radius: 16)
-                .contentShape(RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(resource == kind ? .isSelected : [])
-        .help("查看\(kind.rawValue)排行")
+        .animation(reduceMotion ? nil : Motion.snappy, value: selection?.app.id)
     }
 
     private var memory: some View {
         let memory = model.system?.memory
         let pressure = model.system?.pressure ?? .unknown
+        let usedGB = memory.map { Double($0.used) / gigabyte }
+        let fraction = memory?.fraction ?? 0
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     Text("统一内存").font(.soft(13, .bold))
-                    Text("压力" + pressure.caption)
-                        .font(.soft(11, .semibold)).foregroundStyle(pressure.ink)
-                        .padding(.horizontal, 8).frame(height: 19)
-                        .background(pressure.light, in: Capsule())
+                    HStack(spacing: 4) {
+                        Circle().fill(pressure.ink).frame(width: 5, height: 5)
+                        Text("压力" + pressure.caption).font(.soft(11, .semibold))
+                    }
+                    .foregroundStyle(pressure.ink)
+                    .padding(.horizontal, 8).frame(height: 19)
+                    .background(pressure.light, in: Capsule())
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(memory.map { String(format: "%.1f", Double($0.used) / gigabyte) } ?? "—")
+                    Text(usedGB.map { String(format: "%.1f", $0) } ?? "—")
                         .font(.soft(26, .bold))
+                        .contentTransition(.numericText(value: usedGB ?? 0))
                     Text(memory.map { String(format: "/ %.0f GB", Double($0.total) / gigabyte) } ?? "—")
                         .font(.soft(14, .semibold)).foregroundStyle(Palette.muted)
-                }.monospacedDigit()
+                }
+                .monospacedDigit()
+                .animation(reduceMotion ? nil : Motion.snappy, value: usedGB)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Palette.rail)
-                        Capsule().fill(Palette.memoryGradient).frame(width: geo.size.width * (memory?.fraction ?? 0))
+                        Capsule().fill(Palette.memoryGradient)
+                            .frame(width: geo.size.width * fraction)
+                            .animation(reduceMotion ? nil : Motion.bar, value: fraction)
                     }
                 }.frame(height: 6)
             }
@@ -138,23 +269,29 @@ struct MenuPanel: View {
             .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
-        .frame(height: 101)
+        .frame(height: 100)
     }
 
     private var ranking: Ranking? {
         switch resource {
-        case .memory: model.report?.memory
-        case .cpu: model.report?.cpu
-        case .gpu: model.report?.gpu
+        case .memory: model.displayReport?.memory
+        case .cpu: model.displayReport?.cpu
+        case .gpu: model.displayReport?.gpu
         }
     }
 
     private func select(_ app: AppReading) {
-        if let report = model.report { selection = Selection(app: app, report: report, target: model.targets[app.id]) }
+        if let report = model.displayReport {
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : Motion.snappy) {
+                confirmQuit = false
+                selection = Selection(app: app, report: report, target: model.targets[app.id])
+            }
+        }
     }
 
     private var rankingPanel: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Capsule().fill(resource.color).frame(width: 4, height: 14)
                 Text(wheel ? ranking?.chartTitle ?? resource.rawValue : resource.rawValue)
@@ -170,7 +307,8 @@ struct MenuPanel: View {
             if let ranking, !ranking.items.isEmpty {
                 if wheel {
                     MenuWheel(ranking: ranking, colors: ranking.sectorColors(
-                        indices: model.report?.colorIndices ?? [:], tech: tech), tech: tech, select: select)
+                        indices: model.displayReport?.colorIndices ?? [:], tech: tech), tech: tech, select: select)
+                        .transition(.opacity)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(ranking.items) { item in
@@ -191,10 +329,15 @@ struct MenuPanel: View {
                                 .overlay(alignment: .top) { Rectangle().fill(Palette.border).frame(height: 1) }
                             }
                         }
-                    }.frame(maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
                 }
+            } else if !model.paused && model.displayReport == nil && model.history.count < 2 {
+                RankingSkeleton()
+                    .transition(.opacity)
             } else {
-                Text(model.paused ? "已暂停" : (model.history.count < 2 ? "正在采样…" : "暂无活动数据"))
+                Text(model.paused ? "已暂停" : "暂无活动数据")
                     .font(.soft(13)).foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -203,20 +346,98 @@ struct MenuPanel: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .panel(radius: 16)
+        .animation(reduceMotion ? nil : Motion.snappy, value: wheel)
+        .animation(reduceMotion ? nil : Motion.micro, value: resource)
     }
 
     private func chartButton(_ mode: Bool, symbol: String) -> some View {
-        Button { wheel = mode } label: {
+        Button {
+            guard wheel != mode else { return }
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : Motion.spring) { wheel = mode }
+        } label: {
             Image(systemName: symbol)
                 .font(.soft(12, .bold))
                 .foregroundStyle(mode == wheel ? Palette.cherry : Palette.muted)
                 .frame(width: 31, height: 22)
-                .background(mode == wheel ? Palette.paper : .clear, in: Capsule())
+                .background {
+                    if mode == wheel {
+                        Capsule()
+                            .fill(Palette.paper)
+                            .overlay { Capsule().strokeBorder(Palette.border, lineWidth: 0.7) }
+                            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                            .matchedGeometryEffect(id: "menuChartMode", in: modeSpace)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(mode ? "轮盘" : "列表")
         .accessibilityAddTraits(mode == wheel ? .isSelected : [])
+        .help(mode ? "轮盘（V）" : "列表（V）")
+    }
+}
+
+private extension Resource {
+    var shortcutHint: String {
+        switch self {
+        case .memory: "1"
+        case .cpu: "2"
+        case .gpu: "3"
+        }
+    }
+}
+
+private struct ResourceCard<Content: View>: View {
+    let kind: Resource
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .frame(maxWidth: .infinity)
+                .panel(tint: kind.color, selected: selected, hovered: hovered, radius: 16)
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.985))
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help("查看\(kind.rawValue)排行（\(kind.shortcutHint)）")
+    }
+}
+
+private struct RankingSkeleton: View {
+    private let widths: [CGFloat] = [0.82, 0.64, 0.46, 0.34]
+
+    var body: some View {
+        VStack(spacing: 11) {
+            ForEach(widths.indices, id: \.self) { i in
+                HStack(spacing: 9) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Palette.rail)
+                        .frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Capsule().fill(Palette.rail).frame(width: 88 - CGFloat(i) * 10, height: 9)
+                            Spacer()
+                            Capsule().fill(Palette.rail).frame(width: 40, height: 9)
+                        }
+                        GeometryReader { geo in
+                            Capsule().fill(Palette.rail)
+                                .frame(width: geo.size.width * widths[i], height: 3)
+                        }.frame(height: 3)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 8)
+        .opacity(0.75)
+        .accessibilityLabel("正在采样")
     }
 }
 
@@ -224,30 +445,56 @@ private struct TempCard: View {
     @ObservedObject var feed: ThermalFeed
     let resource: Resource
     let load: Double?
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var rangeText: String? {
+        let values = feed.history.compactMap { $0.values.value(for: resource) }.filter(\.isFinite)
+        guard values.count >= 2, let low = values.min(), let high = values.max() else { return nil }
+        return String(format: "%.0f–%.0f°", low, high)
+    }
 
     var body: some View {
+        let current = feed.current.value(for: resource)
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Image(systemName: resource.symbol).foregroundStyle(resource.color)
                 Text(resource == .cpu ? "CPU" : "GPU").fontWeight(.bold)
                 Spacer()
-                Text(load.map { String(format: "%.0f%%", $0) } ?? "—").monospacedDigit()
-                    .foregroundStyle(Palette.muted).help("整机利用率")
+                Text(load.map { String(format: "%.0f%%", $0) } ?? "—")
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: (load ?? 0).rounded()))
+                    .foregroundStyle(Palette.muted)
+                    .help("整机利用率")
             }
             .font(.soft(13, .semibold))
+            .animation(reduceMotion ? nil : Motion.snappy, value: load?.rounded())
             ThermalReadout(feed: feed, resource: resource, prominent: true)
-            TemperaturePlot(points: feed.history, resource: resource)
-                .frame(height: 26)
-                .help("最近一分钟温区均值")
+            ZStack(alignment: .bottomLeading) {
+                TemperaturePlot(points: feed.history, resource: resource, current: current)
+                    .frame(height: 28)
+                    .help("最近一分钟温区均值")
+                if hovered, let rangeText {
+                    Text(rangeText)
+                        .font(.soft(9.5, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.muted.opacity(0.85))
+                        .padding(.bottom, 1)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : Motion.micro, value: hovered)
         }
         .padding(.horizontal, 13)
-        .frame(height: 100)
+        .frame(height: 102)
+        .onHover { hovered = $0 }
     }
 }
 
 private struct TemperaturePlot: View {
     let points: [TemperaturePoint]
     let resource: Resource
+    let current: Double?
 
     var body: some View {
         Canvas { context, size in
@@ -257,19 +504,51 @@ private struct TemperaturePlot: View {
             let middle = (low + high) / 2
             let spread = max(10, high - low + 3)
             let period = max(10, end.timeIntervalSince(points.first?.date ?? end))
-            var line = Path()
-            var last: CGPoint?
+            let strokeColor = Temperatures.plotColor(current, fallback: resource.color)
+
+            var segments: [[CGPoint]] = []
+            var active: [CGPoint] = []
             for point in points {
-                guard let temperature = point.values.value(for: resource) else { last = nil; continue }
-                let p = CGPoint(x: 3 + (size.width - 6) * (1 - end.timeIntervalSince(point.date) / period),
-                                y: 2 + (size.height - 4) * (0.5 - (temperature - middle) / spread))
-                if last == nil { line.move(to: p) } else { line.addLine(to: p) }
-                last = p
+                guard let temperature = point.values.value(for: resource) else {
+                    if !active.isEmpty { segments.append(active); active = [] }
+                    continue
+                }
+                let p = CGPoint(x: 4 + (size.width - 8) * (1 - end.timeIntervalSince(point.date) / period),
+                                y: 4 + (size.height - 8) * (0.5 - (temperature - middle) / spread))
+                active.append(p)
             }
-            context.stroke(line, with: .color(resource.color), style: .init(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-            if let last {
-                context.fill(Path(ellipseIn: .init(x: last.x - 2.6, y: last.y - 2.6, width: 5.2, height: 5.2)),
-                             with: .color(resource.color))
+            if !active.isEmpty { segments.append(active) }
+
+            var lastPoint: CGPoint?
+            for segment in segments {
+                guard var prev = segment.first, let tail = segment.last else { continue }
+                lastPoint = tail
+                if segment.count >= 2 {
+                    var curve = Path()
+                    curve.move(to: prev)
+                    for next in segment.dropFirst() {
+                        let dx = (next.x - prev.x) * 0.38
+                        curve.addCurve(to: next,
+                                       control1: .init(x: prev.x + dx, y: prev.y),
+                                       control2: .init(x: next.x - dx, y: next.y))
+                        prev = next
+                    }
+                    var area = curve
+                    area.addLine(to: .init(x: tail.x, y: size.height))
+                    area.addLine(to: .init(x: segment[0].x, y: size.height))
+                    area.closeSubpath()
+                    context.fill(area, with: .linearGradient(
+                        .init(colors: [strokeColor.opacity(0.28), strokeColor.opacity(0.01)]),
+                        startPoint: .zero, endPoint: .init(x: 0, y: size.height)))
+                    context.stroke(curve, with: .color(strokeColor),
+                                   style: .init(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
+                }
+            }
+            if let lastPoint {
+                context.fill(Path(ellipseIn: .init(x: lastPoint.x - 5.2, y: lastPoint.y - 5.2, width: 10.4, height: 10.4)),
+                             with: .color(strokeColor.opacity(0.22)))
+                context.fill(Path(ellipseIn: .init(x: lastPoint.x - 2.7, y: lastPoint.y - 2.7, width: 5.4, height: 5.4)),
+                             with: .color(strokeColor))
             }
         }
         .accessibilityHidden(true)
@@ -282,31 +561,43 @@ private struct MenuRow: View {
     let peak: Double
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let ratio = min(1, max(0, item.value / max(peak, 0.0001)))
         Button(action: action) {
             HStack(spacing: 8) {
                 AppIcon(app: item.app, size: 24)
                 VStack(spacing: 4) {
-                    HStack {
+                    HStack(spacing: 4) {
                         Text(item.name).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Text(resource.format(item.value)).fixedSize().monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.soft(9.5, .bold))
+                            .foregroundStyle(Palette.muted.opacity(hovered ? 0.85 : 0))
+                            .frame(width: hovered ? 8 : 0)
+                            .clipped()
                     }
                     .font(.soft(12.5, .semibold))
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Palette.rail)
-                            Capsule().fill(resource.color).frame(width: geo.size.width * item.value / max(peak, 0.0001))
+                            Capsule().fill(resource.color.opacity(hovered ? 1 : 0.88))
+                                .frame(width: geo.size.width * ratio)
+                                .animation(reduceMotion ? nil : Motion.bar, value: ratio)
                         }
-                    }.frame(height: 3)
+                    }.frame(height: 3.2)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 5)
             .frame(maxWidth: .infinity, maxHeight: 41)
-            .background(hovered ? resource.color.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(hovered ? resource.color.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : Motion.micro, value: hovered)
+        }
+        .buttonStyle(PressScaleStyle(scale: 0.985))
+        .onHover { hovered = $0 }
     }
 }
 
@@ -316,22 +607,59 @@ private struct MenuWheel: View {
     let tech: Bool
     let select: (AppReading) -> Void
     @State private var hover: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let items = ranking.items
         let shares = ranking.shares
         let active = items.firstIndex { $0.id == hover }
-        HStack(spacing: 8) {
+        let diameter: CGFloat = 114
+        HStack(spacing: 10) {
             Donut(weights: shares, colors: colors, highlights: active, tech: tech)
-                .frame(width: 112, height: 112)
+                .frame(width: diameter, height: diameter)
                 .overlay {
                     let entry = items[active ?? 0]
-                    VStack(spacing: 3) {
+                    VStack(spacing: 1.5) {
                         AppIcon(app: entry.app, size: 22)
-                        let unit = ranking.resource == .cpu ? "整机 " : ""
-                        Text(unit + ranking.resource.format(entry.value))
-                            .font(.soft(11, .bold)).monospacedDigit().minimumScaleFactor(0.8).lineLimit(1)
-                    }.frame(width: 64)
+                        Text(ranking.resource.format(entry.value))
+                            .font(.soft(11.5, .bold))
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.75)
+                            .lineLimit(1)
+                        if ranking.resource == .cpu {
+                            Text("整机")
+                                .font(.soft(9, .semibold))
+                                .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    .frame(width: 60)
+                    .allowsHitTesting(false)
+                }
+                .contentShape(Circle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let location):
+                        let x = location.x - diameter / 2, y = location.y - diameter / 2
+                        guard hypot(x, y) >= diameter * 0.28 else { hover = nil; return }
+                        let angle = atan2(x, -y) / (2 * .pi)
+                        let fraction = angle < 0 ? angle + 1 : angle
+                        var boundary = 0.0
+                        let next = items.indices.first { i in
+                            boundary += shares[i] / 100
+                            return boundary > fraction
+                        }.map { items[$0].id }
+                        if next != hover {
+                            hover = next
+                            if next != nil { Haptics.align() }
+                        }
+                    case .ended:
+                        hover = nil
+                    }
+                }
+                .onTapGesture {
+                    if let idx = active ?? items.indices.first, let app = items[idx].app {
+                        select(app)
+                    }
                 }
             VStack(spacing: 1) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
@@ -345,10 +673,11 @@ private struct MenuWheel: View {
                             Text(Resource.gpu.format(shares[i])).fixedSize().monospacedDigit()
                         }
                         .font(.soft(12, .semibold))
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 5)
                         .frame(height: 28)
-                        .background(active == i ? colors[i].opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .background(active == i ? colors[i].opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .contentShape(Rectangle())
+                        .animation(reduceMotion ? nil : Motion.micro, value: active)
                     }
                     .buttonStyle(.plain)
                     .onHover { over in
@@ -367,8 +696,9 @@ private struct QuickDetail: View {
     let target: NSRunningApplication?
     let back: () -> Void
     let dismiss: () -> Void
-    @State private var confirm = false
+    @Binding var confirm: Bool
     @State private var notice = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -392,17 +722,23 @@ private struct QuickDetail: View {
                     Spacer()
                     if confirm {
                         Button("请求退出", role: .destructive) {
-                            confirm = false
+                            Haptics.tap()
+                            withAnimation(reduceMotion ? nil : Motion.snappy) { confirm = false }
                             guard Monitor.matches(target, reading: app) else { notice = "应用状态已改变"; return }
                             notice = target.terminate() ? "已发送退出请求，请留意应用的保存提示。" : "未能退出，请检查应用窗口。"
                         }.buttonStyle(CapsuleAction(primary: true))
-                        Button("取消") { confirm = false }.buttonStyle(CapsuleAction())
+                        Button("取消") {
+                            withAnimation(reduceMotion ? nil : Motion.snappy) { confirm = false }
+                        }.buttonStyle(CapsuleAction())
                     } else {
                         Button("前往") {
                             if Monitor.matches(target, reading: app), target.activate(options: []) { dismiss() }
                             else { notice = "未能切换到应用，请检查应用窗口。" }
                         }.buttonStyle(CapsuleAction())
-                        Button("退出…") { confirm = true }.buttonStyle(CapsuleAction(primary: true))
+                        Button("退出…") {
+                            Haptics.tap()
+                            withAnimation(reduceMotion ? nil : Motion.snappy) { confirm = true }
+                        }.buttonStyle(CapsuleAction(primary: true))
                     }
                 }
             }
@@ -411,5 +747,24 @@ private struct QuickDetail: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .panel(radius: 16)
+        .animation(reduceMotion ? nil : Motion.snappy, value: confirm)
+    }
+}
+
+private final class MenuAnchorBox {
+    weak var view: NSView?
+}
+
+private struct MenuAnchorProbe: NSViewRepresentable {
+    let box: MenuAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
     }
 }

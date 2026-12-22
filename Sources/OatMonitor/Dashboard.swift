@@ -23,6 +23,9 @@ struct Dashboard: View {
     @Binding var tech: Bool
     @AppStorage("wheel") private var wheel = false
     @State private var selection: PanelSelection?
+    @State private var showFans = false
+    @Namespace private var tabSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,6 +46,7 @@ struct Dashboard: View {
         .padding(.bottom, 20)
         .background { GlassSurface() }
         .ignoresSafeArea(.container, edges: .top)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: tech)
         .sheet(item: $selection) { item in
             switch item.page {
             case .app(let app):
@@ -59,12 +63,21 @@ struct Dashboard: View {
         }
     }
 
+    private var fanOverrideBadge: Color? {
+        switch model.fans.mode {
+        case .system: nil
+        case .manual: Palette.rose
+        case .maximum: Palette.hot
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: tech ? "atom" : "pawprint.fill")
                 .font(.soft(18, .bold))
-                .rotationEffect(.degrees(-18))
+                .rotationEffect(.degrees(tech ? 0 : -15))
                 .foregroundStyle(Palette.rose)
+                .contentTransition(.symbolEffect(.replace))
                 .accessibilityHidden(true)
             Text("糯米监视器").font(.soft(17, .bold))
             Spacer()
@@ -75,9 +88,13 @@ struct Dashboard: View {
             .padding(3)
             .background(Palette.rail, in: Capsule())
             Spacer()
-            Button { tech.toggle() } label: {
+            Button {
+                Haptics.tap()
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
+            } label: {
                 HStack(spacing: 5) {
                     Image(systemName: tech ? "sun.max.fill" : "moon.stars.fill")
+                        .contentTransition(.symbolEffect(.replace))
                     Text(tech ? "奶油" : "科技")
                 }
                 .font(.soft(12.5, .semibold))
@@ -85,21 +102,54 @@ struct Dashboard: View {
                 .padding(.horizontal, 10)
                 .frame(height: 28)
                 .background(Palette.rose.opacity(0.13), in: Capsule())
+                .overlay { Capsule().strokeBorder(Palette.rose.opacity(0.24), lineWidth: 0.8) }
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleStyle(scale: 0.95))
             .accessibilityLabel(tech ? "切换到奶油主题" : "切换到科技主题")
             .help(tech ? "切换到奶油主题" : "切换到科技主题")
-            .padding(.trailing, 6)
-            Circle().fill(model.paused ? Palette.muted : Palette.green).frame(width: 7)
-            Text(model.paused ? "已暂停" : "\(model.interval) 秒")
-                .font(.soft(12.5)).foregroundStyle(Palette.muted)
-            IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
-                       label: model.paused ? "恢复监测" : "暂停监测", selected: model.paused, size: 13) {
+            .padding(.trailing, 4)
+
+            IconButton(symbol: "fanblades.fill",
+                       label: "风扇控制",
+                       selected: showFans || model.fans.mode != .system,
+                       badge: fanOverrideBadge,
+                       size: 15) {
+                showFans.toggle()
+            }
+            .popover(isPresented: $showFans, arrowEdge: .bottom) {
+                FanView(fans: model.fans, thermal: model.thermal)
+                    .padding(14)
+                    .frame(width: 344, height: 470)
+                    .foregroundStyle(Palette.ink)
+                    .background { GlassSurface(cornerRadius: 16) }
+                    .environment(\.colorScheme, tech ? .dark : .light)
+            }
+
+            Button {
+                Haptics.tap()
                 model.togglePause()
-            }.disabled(!model.paused && model.report == nil)
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(model.paused ? Palette.muted : Palette.green)
+                        .frame(width: 7, height: 7)
+                    Text(model.paused ? "已暂停" : "\(model.interval) 秒")
+                        .font(.soft(12.5, .medium))
+                        .foregroundStyle(Palette.muted)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(Palette.rail.opacity(0.65), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.96))
+            .disabled(!model.paused && model.report == nil)
+            .help(model.paused ? "点击恢复监测" : "采样周期 \(model.interval) 秒，点击暂停监测")
+
             Capsule().fill(Palette.border).frame(width: 1, height: 15)
             IconButton(symbol: model.pinned ? "pin.fill" : "pin", label: model.pinned ? "取消置顶" : "窗口置顶", selected: model.pinned) {
+                Haptics.tap()
                 model.pinned.toggle()
             }
             IconButton(symbol: "info.circle", label: "了解统计方式", size: 17) { show(.about) }
@@ -109,7 +159,11 @@ struct Dashboard: View {
     }
 
     private func viewTab(_ mode: Bool, title: String, icon: String) -> some View {
-        Button { wheel = mode } label: {
+        Button {
+            guard wheel != mode else { return }
+            Haptics.tap()
+            withAnimation(reduceMotion ? nil : Motion.spring) { wheel = mode }
+        } label: {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                 Text(title)
@@ -117,7 +171,15 @@ struct Dashboard: View {
             .font(.soft(12.5, .semibold))
             .frame(width: 74, height: 26)
             .foregroundStyle(wheel == mode ? Palette.cherry : Palette.muted)
-            .background(wheel == mode ? Palette.paper : .clear, in: Capsule())
+            .background {
+                if wheel == mode {
+                    Capsule()
+                        .fill(Palette.paper)
+                        .overlay { Capsule().strokeBorder(Palette.border, lineWidth: 0.7) }
+                        .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                        .matchedGeometryEffect(id: "dashboardTab", in: tabSpace)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -159,6 +221,7 @@ struct Dashboard: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if wheel {
                 WheelColumn(colorIndices: model.report?.colorIndices ?? [:], ranking: ranking) { show(.app($0)) }
+                    .transition(.opacity)
             } else {
                 ForEach(ranking.leaders) { item in
                     RankRow(item: item, resource: resource, peak: ranking.maximum) {
@@ -204,13 +267,15 @@ private struct RankRow: View {
     let peak: Double
     let action: () -> Void
     @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let ratio = min(1, max(0, item.value / max(peak, 0.0001)))
         Button(action: action) {
             HStack(spacing: 8) {
                 AppIcon(app: item.app, size: 30)
                 VStack(spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(item.name).font(.soft(13.5, .semibold))
                             .lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
@@ -218,22 +283,29 @@ private struct RankRow: View {
                             .font(.soft(13.5, .bold))
                             .monospacedDigit()
                             .fixedSize()
+                        Image(systemName: "chevron.right")
+                            .font(.soft(10, .bold))
+                            .foregroundStyle(Palette.muted.opacity(hover ? 0.85 : 0))
+                            .frame(width: hover ? 9 : 0)
+                            .clipped()
                     }
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Palette.rail)
-                            Capsule().fill(resource.color.opacity(0.86))
-                                .frame(width: geo.size.width * item.value / max(peak, 0.0001))
+                            Capsule().fill(resource.color.opacity(hover ? 0.96 : 0.86))
+                                .frame(width: geo.size.width * ratio)
+                                .animation(reduceMotion ? nil : Motion.bar, value: ratio)
                         }
                     }.frame(height: 5)
                 }
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(hover ? resource.color.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+            .background(hover ? resource.color.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : Motion.micro, value: hover)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle(scale: 0.985))
         .onHover { hover = $0 }
         .accessibilityLabel("\(item.name)，\(resource.rawValue) \(resource.format(item.value))，查看详情")
         .help("查看 \(item.name) 的占用详情与建议")

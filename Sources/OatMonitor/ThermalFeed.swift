@@ -18,6 +18,25 @@ extension Temperatures {
         guard let value, value.isFinite else { return "—" }
         return String(format: compact ? "%.0f°" : "%.1f°C", value)
     }
+
+    static func numericText(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return String(format: "%.1f", value)
+    }
+
+    static func thermalColor(_ value: Double?, normal: Color = Palette.ink) -> Color {
+        guard let value, value.isFinite else { return normal }
+        if value >= 88 { return Color(0xB52745, 0xFF8396) }
+        if value >= 75 { return Color(0x9A4E14, 0xFFD082) }
+        return normal
+    }
+
+    static func plotColor(_ value: Double?, fallback: Color) -> Color {
+        guard let value, value.isFinite else { return fallback }
+        if value >= 88 { return Palette.hot }
+        if value >= 75 { return Palette.warm }
+        return fallback
+    }
 }
 
 struct TemperaturePoint {
@@ -77,18 +96,39 @@ struct ThermalReadout: View {
     @ObservedObject var feed: ThermalFeed
     let resource: Resource
     var prominent = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let value = feed.current.value(for: resource)
-        HStack(spacing: 3) {
-            if !prominent {
-                Image(systemName: "thermometer.medium")
-                    .font(.soft(12, .semibold)).foregroundStyle(resource.color)
+        let ink = Temperatures.thermalColor(value)
+        Group {
+            if prominent {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(Temperatures.numericText(value))
+                        .font(.soft(25, .bold))
+                        .foregroundStyle(ink)
+                        .contentTransition(.numericText(value: value ?? 0))
+                    if value?.isFinite == true {
+                        Text("°C")
+                            .font(.soft(14, .semibold))
+                            .foregroundStyle(Palette.muted)
+                    }
+                }
+                .monospacedDigit()
+            } else {
+                HStack(spacing: 3) {
+                    Image(systemName: "thermometer.medium")
+                        .font(.soft(12, .semibold))
+                        .foregroundStyle(Temperatures.plotColor(value, fallback: resource.color))
+                    Text(Temperatures.label(value))
+                        .font(.soft(14, .bold))
+                        .foregroundStyle(ink)
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: value ?? 0))
+                }
             }
-            Text(Temperatures.label(value))
-                .font(.soft(prominent ? 24 : 14, .bold)).monospacedDigit()
         }
-        .foregroundStyle(Palette.ink)
+        .animation(reduceMotion ? nil : Motion.snappy, value: value)
         .fixedSize()
         .help(value == nil ? "暂时无法读取芯片温度" : "芯片内部温区均值，每秒更新")
         .accessibilityLabel("\(resource == .cpu ? "CPU" : "GPU") 温度 \(Temperatures.label(value))")

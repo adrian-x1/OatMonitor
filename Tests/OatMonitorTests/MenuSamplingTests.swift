@@ -71,4 +71,78 @@ final class MenuSamplingTests: XCTestCase {
         XCTAssertEqual(model.thermal.history.count, count)
         XCTAssertNil(model.report)
     }
+
+    @MainActor
+    func testDisplayReportRetainsRecentCacheAcrossQuickReopenAndClearsOnPause() async throws {
+        let model = Monitor()
+        model.start()
+        defer { model.stop() }
+        model.panelVisibilityChanged(true)
+        for _ in 0..<50 where model.report == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(model.report)
+        XCTAssertNotNil(model.displayReport)
+
+        // 切去风扇页或关闭面板后：report 立即清空（停止扫描且不保留旧 target），displayReport 短期内仍可用于无闪烁渲染
+        model.panelVisibilityChanged(false)
+        XCTAssertNil(model.report)
+        XCTAssertTrue(model.targets.isEmpty)
+        XCTAssertNotNil(model.displayReport)
+
+        // 手动暂停必须清空 displayReport，不把旧数据当成当前状态
+        model.togglePause()
+        XCTAssertNil(model.displayReport)
+    }
+
+    @MainActor
+    func testStatusBarPreferencesMigratesLegacyCompactAndPersistsToggles() {
+        let suiteName = "local.nuomi.OatMonitor.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 全新默认：内存开启、运转时显示风扇开启
+        let fresh = StatusBarPreferences.load(from: defaults)
+        XCTAssertTrue(fresh.showMemory)
+        XCTAssertTrue(fresh.showFanRPM)
+
+        // 仅设置旧键 compactStatus = true 时，无缝迁移为 showMemory = false
+        defaults.set(true, forKey: StatusBarPreferences.legacyCompactKey)
+        let migrated = StatusBarPreferences.load(from: defaults)
+        XCTAssertFalse(migrated.showMemory)
+        XCTAssertTrue(migrated.showFanRPM)
+
+        // 保存自定义组合并重新读取
+        let custom = StatusBarPreferences(showMemory: true, showFanRPM: false)
+        custom.save(to: defaults)
+        XCTAssertEqual(StatusBarPreferences.load(from: defaults), custom)
+        XCTAssertFalse(defaults.bool(forKey: StatusBarPreferences.legacyCompactKey))
+    }
+
+    @MainActor
+    func testStatusBadgeDynamicallyExpandsForActiveFanRPMAndRoundsForStability() {
+        let temps = Temperatures(cpu: 62, gpu: 58)
+        let tempOnly = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: nil)
+        let memAndTemp = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: nil)
+        let idleFan = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 0)
+        let spinningTempOnly = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: 2418)
+        let spinningA = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 3512)
+        let spinningB = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 3521)
+
+        // 0 RPM 视作未转，与 nil 完全等价、不占额外宽度
+        XCTAssertEqual(idleFan, memAndTemp)
+        XCTAssertNil(idleFan.fanRPM)
+
+        // 精确到个位数显示，相邻转速不再相等，但等宽数字图像尺寸完全一致
+        XCTAssertEqual(spinningA.fanRPM, 3512)
+        XCTAssertEqual(spinningB.fanRPM, 3521)
+        XCTAssertNotEqual(spinningA, spinningB)
+        XCTAssertEqual(spinningA.image().size, spinningB.image().size)
+        XCTAssertTrue(spinningA.description.contains("3512 RPM"))
+        XCTAssertTrue(spinningB.description.contains("3521 RPM"))
+
+        // 动态弹出宽度关系：仅温度 < 内存+温度 < 内存+温度+风扇；仅温度 < 温度+风扇
+        XCTAssertLessThan(tempOnly.image().size.width, memAndTemp.image().size.width)
+        XCTAssertLessThan(tempOnly.image().size.width, spinningTempOnly.image().size.width)
+        XCTAssertLessThan(memAndTemp.image().size.width, spinningA.image().size.width)
+        XCTAssertTrue(spinningA.image().isTemplate)
+    }
 }

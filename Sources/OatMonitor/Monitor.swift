@@ -23,6 +23,14 @@ private actor SamplerWorker {
 @MainActor
 final class Monitor: ObservableObject {
     @Published private(set) var report: Report?
+    private var cachedReport: Report?
+    private let cacheTTL: TimeInterval = 15
+    var displayReport: Report? {
+        if let report { return report }
+        guard !paused, let cachedReport,
+              Date().timeIntervalSince(cachedReport.snapshot.date) <= cacheTTL else { return nil }
+        return cachedReport
+    }
     private(set) var history: [SamplePoint] = []
     @Published private(set) var paused = false
     private(set) var targets: [String: NSRunningApplication] = [:]
@@ -56,6 +64,7 @@ final class Monitor: ObservableObject {
     func togglePause() {
         paused.toggle()
         if paused {
+            cachedReport = nil
             stop()
         } else {
             start()
@@ -65,6 +74,7 @@ final class Monitor: ObservableObject {
 
     func stop() {
         enabled = false
+        cachedReport = nil
         thermal.stop()
         loop?.cancel()
         loop = nil
@@ -131,6 +141,7 @@ final class Monitor: ObservableObject {
             }
         }
         targets = apps
+        cachedReport = report
         self.report = report
     }
 

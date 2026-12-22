@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension Color {
@@ -16,6 +17,23 @@ extension Color {
     }
 }
 
+enum Motion {
+    static let spring = Animation.spring(duration: 0.28, bounce: 0.16)
+    static let snappy = Animation.snappy(duration: 0.22)
+    static let micro = Animation.easeOut(duration: 0.16)
+    static let bar = Animation.easeOut(duration: 0.34)
+}
+
+enum Haptics {
+    @MainActor static func align() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    @MainActor static func tap() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+}
+
 enum Palette {
     static let canvas = Color(0xFBF5EA, 0x070F20)
     static let paper = Color(0xFFFDFA, 0x101D33)
@@ -27,6 +45,11 @@ enum Palette {
     static let cherry = Color(0x932B49, 0x71F6FF)
     static let mint = Color(0x407658, 0x62F9B8)
     static let green = Color(0x78B792, 0x3BF2B3)
+    static let warm = Color(0xC96F1C, 0xFFBE64)
+    static let hot = Color(0xC83354, 0xFF6F87)
+    static let memoryApp = Color(0xF37C70, 0x3FE7FB)
+    static let memoryWired = Color(0xE05688, 0x5293FF)
+    static let memoryCompressed = Color(0xA785D4, 0xB380FF)
     static let memoryGradient = LinearGradient(
         colors: [Color(0xF88C6B, 0x4286FF), Color(0xE95786, 0x3DEBFE)],
         startPoint: .leading, endPoint: .trailing)
@@ -129,23 +152,62 @@ struct AppIcon: View {
     }
 }
 
+struct PressScaleStyle: ButtonStyle {
+    var scale: CGFloat = 0.96
+
+    func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, scale: scale)
+    }
+
+    private struct BodyView: View {
+        let configuration: Configuration
+        let scale: CGFloat
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? scale : 1)
+                .animation(reduceMotion ? nil : Motion.micro, value: configuration.isPressed)
+        }
+    }
+}
+
 struct IconButton: View {
     let symbol: String
     let label: String
     var selected = false
+    var badge: Color? = nil
     var size: CGFloat = 15
     let action: () -> Void
     @State private var hover = false
+    @State private var taps = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             Image(systemName: symbol)
                 .font(.soft(size, .semibold))
                 .foregroundStyle(selected ? Palette.cherry : Palette.muted)
+                .symbolEffect(.bounce, value: reduceMotion ? 0 : taps)
                 .frame(width: 30, height: 30)
                 .background(selected ? Color(0xFFE0E4, 0x113E59) : (hover ? Color(0xF0E4D5, 0x1A304E) : .clear), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if let badge {
+                        Circle()
+                            .fill(badge)
+                            .frame(width: 6, height: 6)
+                            .overlay { Circle().stroke(Palette.paper, lineWidth: 1) }
+                            .offset(x: -3, y: 3)
+                    }
+                }
                 .contentShape(Circle())
+                .animation(reduceMotion ? nil : Motion.micro, value: hover)
+                .animation(reduceMotion ? nil : Motion.micro, value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle(scale: 0.91))
         .onHover { hover = $0 }
         .help(label)
         .accessibilityLabel(label)
@@ -154,14 +216,34 @@ struct IconButton: View {
 
 struct CapsuleAction: ButtonStyle {
     var primary = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.soft(13, .semibold))
-            .foregroundStyle(primary ? Color(0x75344A, 0x031B37) : Palette.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 35)
-            .background(primary ? Color(0xFFC9D3, 0x53E5FF) : Color(0xF4EBDD, 0x203450), in: Capsule())
-            .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.65 : 1)
+        BodyView(configuration: configuration, primary: primary)
+    }
+
+    private struct BodyView: View {
+        let configuration: Configuration
+        let primary: Bool
+        @State private var hover = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let base = primary ? Color(0xFFC9D3, 0x53E5FF) : Color(0xF4EBDD, 0x203450)
+            configuration.label
+                .font(.soft(13, .semibold))
+                .foregroundStyle(primary ? Color(0x75344A, 0x031B37) : Palette.ink)
+                .padding(.horizontal, 16)
+                .frame(height: 35)
+                .background(base.opacity(hover ? 0.90 : 1), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(primary ? Color.white.opacity(0.32) : Palette.border, lineWidth: 1)
+                }
+                .contentShape(Capsule())
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .opacity(configuration.isPressed ? 0.82 : 1)
+                .animation(reduceMotion ? nil : Motion.micro, value: configuration.isPressed)
+                .animation(reduceMotion ? nil : Motion.micro, value: hover)
+                .onHover { hover = $0 }
+        }
     }
 }

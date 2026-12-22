@@ -119,9 +119,12 @@ struct InfoPanel: View {
 private struct PanelTitle: View {
     let title: String
     @Environment(\.dismiss) var dismiss
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack {
-            Image(systemName: "pawprint.fill").foregroundStyle(Palette.rose)
+            Image(systemName: scheme == .dark ? "atom" : "pawprint.fill")
+                .rotationEffect(.degrees(scheme == .dark ? 0 : -15))
+                .foregroundStyle(Palette.rose)
             Text(title).font(.soft(19, .bold))
             Spacer()
             Button("完成") { dismiss() }.buttonStyle(CapsuleAction()).keyboardShortcut(.cancelAction)

@@ -10,9 +10,18 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var item: NSStatusItem?
     private(set) var window: NSWindow?
     private(set) var panel: StatusPanel?
-    private var clicks = PanelClick()
+    private var toggleGuard = PanelToggleGuard()
     private var lastBadge: StatusBadge?
-    private var compact: Bool { UserDefaults.standard.bool(forKey: "compactStatus") }
+    private var statusPrefs = StatusBarPreferences.load()
+    private var screenAsleep = false
+    private static let thermalAlertKey = "thermalAlertEnabled"
+    private var thermalAlertEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.thermalAlertKey) == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: Self.thermalAlertKey)
+    }
+    private var thermalAlert = ThermalAlertMonitor()
+    private let thermalNotifier: ThermalNotifier = SystemThermalNotifier()
     private var dark: Bool { UserDefaults.standard.bool(forKey: "tech") }
 
     static func run() {
@@ -31,12 +40,24 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let button = status.button {
             button.target = self
             button.action = #selector(didPressStatus)
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
             button.setAccessibilityIdentifier("NuomiStatus")
         }
         model.onPin = { [weak self] pinned in self?.window?.level = pinned ? .floating : .normal }
         model.onSummary = { [weak self] in self?.updateStatus() }
-        model.thermal.onSample = { [weak self] _ in self?.updateStatus() }
+        model.thermal.onSample = { [weak self] temps in
+            self?.updateStatus()
+            self?.evaluateThermalAlert(temps)
+        }
+        model.fans.onModeChange = { [weak self] in
+            self?.updateStatus()
+            if let self {
+                self.evaluateThermalAlert(self.model.thermal.current)
+            }
+        }
+        model.fans.onReadingsChange = { [weak self] in self?.updateStatus() }
+        thermalNotifier.onOpenFans = { [weak self] in self?.openFansPanel() }
+        thermalNotifier.prepare()
         let notices = NSWorkspace.shared.notificationCenter
         notices.addObserver(self, selector: #selector(sleepScreen), name: NSWorkspace.screensDidSleepNotification, object: nil)
         notices.addObserver(self, selector: #selector(wakeScreen), name: NSWorkspace.screensDidWakeNotification, object: nil)
@@ -45,6 +66,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         updateStatus()
         model.start()
+        syncFanStatusMonitoring()
         if CommandLine.arguments.contains("--window") {
             showWindow()
         } else if CommandLine.arguments.contains("--panel") {
@@ -60,6 +82,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        thermalNotifier.clear()
+        model.fans.setStatusMonitoring(false)
         model.fans.stop()
         panel?.close()
         model.stop()
@@ -68,15 +92,37 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func returnFans() { model.fans.stop() }
 
+    private func syncFanStatusMonitoring() {
+        model.fans.setStatusMonitoring(statusPrefs.showFanRPM && !model.paused && !screenAsleep)
+    }
+
     @objc private func sleepScreen() {
+        screenAsleep = true
+        thermalAlert.resetTransientState()
+        syncFanStatusMonitoring()
         panel?.close()
         model.stop()
     }
-    @objc private func wakeScreen() { model.start() }
+    @objc private func wakeScreen() {
+        screenAsleep = false
+        model.start()
+        syncFanStatusMonitoring()
+    }
 
     private func updateStatus() {
+        syncFanStatusMonitoring()
+        let fanOverride: String?
+        switch model.fans.mode {
+        case .system: fanOverride = nil
+        case .maximum: fanOverride = "最大"
+        case .manual:
+            let avg = Int(((model.fans.percentages.first ?? 0) + (model.fans.percentages.last ?? 0)) / 2)
+            fanOverride = "手动 \(avg)%"
+        }
+        let fanRPM = statusPrefs.showFanRPM ? model.fans.activeMaxRPM : nil
         let badge = StatusBadge(system: model.system, temperatures: model.thermal.current,
-                                paused: model.paused, compact: compact)
+                                paused: model.paused, showMemory: statusPrefs.showMemory,
+                                fanRPM: fanRPM, fanOverride: fanOverride)
         guard let button = item?.button, lastBadge != badge else { return }
         lastBadge = badge
         button.image = badge.image()
@@ -85,39 +131,83 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func didPressStatus() {
-        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
-            showMenu()
-        } else {
-            let release = NSApp.currentEvent
-            let isClick = release?.type == .leftMouseUp || release?.type == .leftMouseDown
-            let number = isClick ? release?.cgEvent?.getIntegerValueField(.mouseEventNumber) : nil
-            if !clicks.consumesRelease(number ?? 0) {
-                togglePanel(at: isClick ? NSEvent.mouseLocation : nil)
-            }
+        let event = NSApp.currentEvent
+        if event?.modifierFlags.contains(.command) == true { return }
+        if event?.type == .rightMouseDown || event?.type == .rightMouseUp
+            || event?.modifierFlags.contains(.control) == true {
+            showStatusMenu()
+            return
+        }
+        let isMouse = event?.type == .leftMouseDown || event?.type == .leftMouseUp
+        let number = isMouse ? (event?.eventNumber ?? 0) : 0
+        let location: NSPoint? = isMouse ? NSEvent.mouseLocation : nil
+        if !toggleGuard.shouldSuppressToggle(eventNumber: number, location: location, at: ProcessInfo.processInfo.systemUptime) {
+            togglePanel(at: location)
         }
     }
 
     func togglePanel(at click: NSPoint? = nil) {
         if let panel {
-            panel.close()
+            panel.dismiss(animated: true)
             return
         }
+        presentPanel(at: click)
+    }
+
+    func openFansPanel() {
+        UserDefaults.standard.set(true, forKey: "menuFans")
+        thermalNotifier.clear()
+        NSApp.activate(ignoringOtherApps: true)
+        if let panel {
+            model.panelVisibilityChanged(false)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        presentPanel(at: nil)
+    }
+
+    private func presentPanel(at click: NSPoint? = nil) {
         guard let button = item?.button, let anchor = button.window?.frame,
               let frame = PanelPlacement.resolve(button: anchor, click: click, size: MenuPanel.size) else { return }
-        let view = MenuPanel(model: model, expand: { [weak self] in self?.showWindow() },
-                             more: { [weak self] in self?.showMenu() },
-                             dismiss: { [weak self] in self?.panel?.close() },
+        let keys = PanelKeyCoordinator()
+        let view = MenuPanel(model: model, keyCoordinator: keys,
+                             expand: { [weak self] in self?.showWindow() },
+                             more: { [weak self] anchor in self?.showPanelMenu(from: anchor) },
+                             dismiss: { [weak self] in self?.panel?.dismiss(animated: true) },
                              appearanceChanged: { [weak self] dark in self?.applyAppearance(dark) })
-        let popup = StatusPanel(frame: frame, button: button, dark: dark, content: view) { [weak self] number in
-            self?.clicks.recordOutsideDown(number)
-            self?.panel = nil
-            self?.item?.button?.highlight(false)
-            self?.model.fans.setVisible(false)
-            self?.model.panelVisibilityChanged(false)
+        let popup = StatusPanel(
+            frame: frame,
+            button: button,
+            dark: dark,
+            content: view,
+            keyCoordinator: keys,
+            shouldSuppressAutoDismiss: { [weak self] in
+                guard let self else { return false }
+                return self.model.fans.busy || NSApp.modalWindow != nil
+            }
+        ) { [weak self] dismissed, outside in
+            guard let self else { return }
+            if let outside {
+                self.toggleGuard.recordOutsideDismiss(
+                    eventNumber: outside.eventNumber,
+                    location: outside.location,
+                    at: outside.timestamp
+                )
+            }
+            if self.panel === dismissed {
+                self.panel = nil
+                self.item?.button?.highlight(false)
+                self.model.fans.setVisible(false)
+                self.model.panelVisibilityChanged(false)
+            }
         }
         panel = popup
         model.panelVisibilityChanged(!UserDefaults.standard.bool(forKey: "menuFans"))
         button.highlight(true)
+        DispatchQueue.main.async { [weak self, weak popup] in
+            guard let self, let popup, self.panel === popup else { return }
+            self.item?.button?.highlight(true)
+        }
         popup.present()
     }
 
@@ -191,8 +281,16 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func togglePause() { model.togglePause() }
     @objc private func togglePin() { model.pinned.toggle() }
 
-    @objc private func switchCompact() {
-        UserDefaults.standard.set(!compact, forKey: "compactStatus")
+    @objc private func toggleStatusMemory() {
+        statusPrefs.showMemory.toggle()
+        statusPrefs.save()
+        updateStatus()
+    }
+
+    @objc private func toggleStatusFanRPM() {
+        statusPrefs.showFanRPM.toggle()
+        statusPrefs.save()
+        syncFanStatusMonitoring()
         updateStatus()
     }
 
@@ -224,15 +322,56 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if alert.runModal() == .alertSecondButtonReturn { LoginItem.openSettings() }
     }
 
-    private func showMenu() {
-        guard let button = item?.button else { return }
-        panel?.close()
+    private func evaluateThermalAlert(_ temperatures: Temperatures) {
+        guard thermalAlertEnabled else { return }
+        let fansPanelOpen = panel != nil && UserDefaults.standard.bool(forKey: "menuFans")
+        switch thermalAlert.evaluate(
+            temperatures: temperatures,
+            fanMode: model.fans.mode,
+            paused: model.paused,
+            fansPanelOpen: fansPanelOpen,
+            now: ProcessInfo.processInfo.systemUptime
+        ) {
+        case .none:
+            break
+        case .notify(let source, let temperature):
+            thermalNotifier.post(source: source, temperature: temperature)
+        case .clear:
+            thermalNotifier.clear()
+        }
+    }
+
+    @objc private func toggleThermalAlert() {
+        let next = !thermalAlertEnabled
+        UserDefaults.standard.set(next, forKey: Self.thermalAlertKey)
+        if !next {
+            thermalAlert.resetTransientState()
+            thermalNotifier.clear()
+        } else {
+            thermalNotifier.prepare()
+        }
+    }
+
+    private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "").target = self
         menu.addItem(withTitle: model.paused ? "恢复监测" : "暂停监测", action: #selector(togglePause), keyEquivalent: "").target = self
-        let mode = menu.addItem(withTitle: "菜单栏仅显示温度", action: #selector(switchCompact), keyEquivalent: "")
-        mode.state = compact ? .on : .off
-        mode.target = self
+        let statusBarRoot = menu.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
+        let statusSubmenu = NSMenu(title: "菜单栏显示")
+        let tempItem = statusSubmenu.addItem(withTitle: "温度（常驻）", action: nil, keyEquivalent: "")
+        tempItem.state = .on
+        tempItem.isEnabled = false
+        let memItem = statusSubmenu.addItem(withTitle: "内存百分比", action: #selector(toggleStatusMemory), keyEquivalent: "")
+        memItem.state = statusPrefs.showMemory ? .on : .off
+        memItem.target = self
+        let fanItem = statusSubmenu.addItem(withTitle: "运转时显示风扇转速", action: #selector(toggleStatusFanRPM), keyEquivalent: "")
+        fanItem.state = statusPrefs.showFanRPM ? .on : .off
+        fanItem.target = self
+        statusBarRoot.submenu = statusSubmenu
+
+        let thermalItem = menu.addItem(withTitle: "高温提醒（≥80°C）", action: #selector(toggleThermalAlert), keyEquivalent: "")
+        thermalItem.state = thermalAlertEnabled ? .on : .off
+        thermalItem.target = self
         let status = login.status
         let title = status == .requiresApproval ? "登录时启动（需批准）…" : "登录时启动"
         let launch = menu.addItem(withTitle: title, action: #selector(toggleLogin), keyEquivalent: "")
@@ -240,12 +379,21 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         launch.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出糯米监视器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
-        // Use the system status menu anchor, including when the menu bar
-        // lives on a secondary display.
-        guard let item else { return }
+        return menu
+    }
+
+    private func showStatusMenu() {
+        guard let item, let button = item.button else { return }
+        panel?.close()
+        let menu = buildContextMenu()
         item.menu = menu
         defer { item.menu = nil }
         button.performClick(nil)
+    }
+
+    private func showPanelMenu(from anchor: NSView?) {
+        guard let panel else { showStatusMenu(); return }
+        panel.presentContextMenu(buildContextMenu(), below: anchor)
     }
 
     private func installMainMenu() {
