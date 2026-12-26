@@ -46,6 +46,8 @@ final class Monitor: ObservableObject {
     let thermal = ThermalFeed()
     let fans = FanController()
     let power = PowerFeed()
+    let keepAwake = KeepAwakeController()
+    let keyboardClean = KeyboardCleanController()
     var readPowerKeys: @Sendable ([String]) -> [String: Double] = { SMCReadOnlyClient.read($0) }
     private var backgroundWatts: Double?
     var showPowerWatts = false {

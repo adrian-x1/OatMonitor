@@ -27,14 +27,6 @@ struct MenuPanel: View {
         let target: NSRunningApplication?
     }
 
-    private var fanOverrideBadge: Color? {
-        switch model.fans.mode {
-        case .system: nil
-        case .manual: Palette.rose
-        case .maximum: Palette.hot
-        }
-    }
-
     private var preferredHeight: CGFloat {
         if showsPower { return powerHeight + 24 }
         return Self.size.height + (showsFans ? 0 : cardHeight + 10)
@@ -146,6 +138,14 @@ struct MenuPanel: View {
                 if showsPower { setPower(false) }
             }
             return true
+        case .keyboardClean:
+            Haptics.tap()
+            model.keyboardClean.toggle()
+            return true
+        case .keepAwake:
+            Haptics.tap()
+            model.keepAwake.toggle()
+            return true
         case .toggleChart:
             guard !showsPower, !showsFans, selection == nil else { return false }
             Haptics.tap()
@@ -172,7 +172,7 @@ struct MenuPanel: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             if showsFans {
                 IconButton(symbol: "chevron.left", label: "返回监测") {
                     withAnimation(reduceMotion ? nil : Motion.spring) { showsFans = false }
@@ -188,27 +188,28 @@ struct MenuPanel: View {
                     .padding(.leading, 5)
                 Text("糯米监视器").font(.soft(15, .bold))
                 Spacer()
-                IconButton(symbol: "fanblades.fill",
-                           label: model.fans.mode == .system ? "风扇控制（F）" : "风扇控制 · \(model.fans.mode.rawValue)（F）",
-                           selected: model.fans.mode != .system,
-                           badge: fanOverrideBadge,
-                           size: 15) {
+            }
+            HeaderUtilityButtons(
+                fans: model.fans,
+                keyboardClean: model.keyboardClean,
+                keepAwake: model.keepAwake,
+                showsFans: showsFans,
+                tech: tech,
+                openFans: {
                     Haptics.tap()
                     withAnimation(reduceMotion ? nil : Motion.spring) {
                         confirmQuit = false
                         selection = nil
                         showsFans = true
                     }
-                }
-            }
-            IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题（T）" : "科技主题（T）") {
-                Haptics.tap()
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
-            }
-            IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16) {
-                more(moreAnchor.view)
-            }
-            .background { MenuAnchorProbe(box: moreAnchor) }
+                },
+                toggleTheme: {
+                    Haptics.tap()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
+                },
+                more: { more(moreAnchor.view) },
+                moreAnchor: moreAnchor
+            )
         }
     }
 
@@ -768,6 +769,60 @@ private struct QuickDetail: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .panel(radius: 16)
         .animation(reduceMotion ? nil : Motion.snappy, value: confirm)
+    }
+}
+
+private struct HeaderUtilityButtons: View {
+    @ObservedObject var fans: FanController
+    @ObservedObject var keyboardClean: KeyboardCleanController
+    @ObservedObject var keepAwake: KeepAwakeController
+    let showsFans: Bool
+    let tech: Bool
+    let openFans: () -> Void
+    let toggleTheme: () -> Void
+    let more: () -> Void
+    let moreAnchor: MenuAnchorBox
+
+    private var fanOverrideBadge: Color? {
+        switch fans.mode {
+        case .system: nil
+        case .manual: Palette.rose
+        case .maximum: Palette.hot
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if !showsFans {
+                IconButton(symbol: "fanblades.fill",
+                           label: fans.mode == .system ? "风扇控制（F）" : "风扇控制 · \(fans.mode.rawValue)（F）",
+                           selected: fans.mode != .system,
+                           badge: fanOverrideBadge,
+                           size: 15,
+                           action: openFans)
+            }
+            IconButton(symbol: keyboardClean.isLocked ? "keyboard.fill" : "keyboard",
+                       label: keyboardClean.isLocked ? "结束键盘清洁（K）" : "键盘清洁（K）",
+                       selected: keyboardClean.isLocked || keyboardClean.isVerifying,
+                       badge: keyboardClean.isLocked ? Palette.rose : nil,
+                       size: 14) {
+                Haptics.tap()
+                keyboardClean.toggle()
+            }
+            IconButton(symbol: keepAwake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                       label: keepAwake.isActive ? "保持系统唤醒 · 已开启（A）" : "保持系统唤醒（A）",
+                       selected: keepAwake.isActive,
+                       badge: keepAwake.isActive ? Palette.warm : nil,
+                       size: 14) {
+                Haptics.tap()
+                keepAwake.toggle()
+            }
+            IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill",
+                       label: tech ? "奶油主题（T）" : "科技主题（T）",
+                       action: toggleTheme)
+            IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16, action: more)
+                .background { MenuAnchorProbe(box: moreAnchor) }
+        }
     }
 }
 

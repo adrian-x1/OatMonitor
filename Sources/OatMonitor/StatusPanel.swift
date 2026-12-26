@@ -90,6 +90,8 @@ enum PanelShortcut: Equatable {
     case gpu
     case fans
     case power
+    case keyboardClean
+    case keepAwake
     case toggleChart
     case toggleTheme
     case closeWindow
@@ -113,6 +115,8 @@ enum PanelShortcut: Equatable {
         case "3": return .gpu
         case "f": return .fans
         case "b": return .power
+        case "k": return .keyboardClean
+        case "a": return .keepAwake
         case "v": return .toggleChart
         case "t": return .toggleTheme
         default: return nil

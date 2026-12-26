@@ -69,6 +69,14 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
         model.fans.onFailure = { OperationAlert.show("风扇控制", $0) }
         model.power.onFailure = { OperationAlert.show("电池充电", $0) }
         model.power.modes.onFailure = { OperationAlert.show("电源模式", $0) }
+        model.keepAwake.onFailure = { OperationAlert.show("保持系统唤醒", $0) }
+        model.keyboardClean.onFailure = { OperationAlert.show("键盘清洁", $0) }
+        model.keyboardClean.onLockChange = { [weak self] locked in
+            if locked { self?.panel?.close() }
+        }
+        model.keyboardClean.onPermissionNeeded = { [weak self] stale in
+            self?.showAccessibilityAlert(stale: stale)
+        }
         model.fans.onModeChange = { [weak self] in
             self?.updateStatus()
             if let self {
@@ -84,6 +92,12 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             notices.addObserver(self, selector: #selector(returnFans), name: event, object: nil)
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(unlockKeyboardForDisplayChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
         updateStatus()
         model.start()
         syncFanStatusMonitoring()
@@ -106,7 +120,10 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         statusCollapseTask?.cancel()
         statusCollapseTask = nil
+        NotificationCenter.default.removeObserver(self)
         thermalNotifier.clear()
+        model.keyboardClean.unlock()
+        model.keepAwake.deactivate()
         model.fans.setStatusMonitoring(false)
         model.fans.stop()
         panel?.close()
@@ -115,8 +132,15 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
     }
 
     @objc private func returnFans() {
+        model.keyboardClean.unlock()
         panel?.close()
         model.fans.stop()
+    }
+
+    @objc private func unlockKeyboardForDisplayChange() {
+        if model.keyboardClean.isLocked {
+            model.keyboardClean.unlock()
+        }
     }
 
     private func syncFanStatusMonitoring() {
@@ -125,6 +149,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
 
     @objc private func sleepScreen() {
         screenAsleep = true
+        model.keyboardClean.unlock()
         statusCollapseTask?.cancel()
         statusCollapseTask = nil
         if let target = lastBadge?.width { item?.length = target }
@@ -256,7 +281,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
             keyCoordinator: keys,
             shouldSuppressAutoDismiss: { [weak self] in
                 guard let self else { return false }
-                return self.model.fans.busy || self.model.power.modes.busy || NSApp.modalWindow != nil
+                return self.model.fans.busy || self.model.power.modes.busy
+                    || self.model.keyboardClean.isVerifying || NSApp.modalWindow != nil
             }
         ) { [weak self] dismissed, outside in
             guard let self else { return }
@@ -288,6 +314,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
     private func applyAppearance(_ dark: Bool) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         panel?.appearance = appearance
+        model.keyboardClean.refreshOverlayAppearance(dark: dark)
     }
 
     func applicationDidHide(_ notification: Notification) {
@@ -371,8 +398,37 @@ final class MonitorHost: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func toggleKeyboardClean() {
+        model.keyboardClean.toggle()
+    }
+
+    @objc private func toggleKeepAwake() {
+        model.keepAwake.toggle()
+    }
+
+    private func showAccessibilityAlert(stale: Bool) {
+        let alert = NSAlert()
+        alert.messageText = stale ? "需要重新授予辅助功能权限" : "需要辅助功能权限"
+        alert.informativeText = stale
+            ? "当前构建的辅助功能授权尚未生效（更新或重新打包后常见）。请在「系统设置 → 隐私与安全性 → 辅助功能」中移除并重新添加糯米监视器，再开启键盘清洁。"
+            : "键盘清洁模式需要 macOS「辅助功能」权限以临时拦截键盘与媒体键输入。请在系统设置中勾选糯米监视器，然后重新点击键盘清洁按钮。"
+        alert.addButton(withTitle: "打开辅助功能设置")
+        alert.addButton(withTitle: "取消")
+        alert.window.level = .popUpMenu
+        if alert.runModal() == .alertFirstButtonReturn {
+            KeyboardCleanController.openAccessibilitySettings()
+        }
+    }
+
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
+        let cleanItem = menu.addItem(withTitle: "键盘清洁", action: #selector(toggleKeyboardClean), keyEquivalent: "")
+        cleanItem.state = model.keyboardClean.isLocked ? .on : .off
+        cleanItem.target = self
+        let awakeItem = menu.addItem(withTitle: "保持系统唤醒", action: #selector(toggleKeepAwake), keyEquivalent: "")
+        awakeItem.state = model.keepAwake.isActive ? .on : .off
+        awakeItem.target = self
+        menu.addItem(.separator())
         let statusBarRoot = menu.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
         let statusSubmenu = NSMenu(title: "菜单栏显示")
         let tempItem = statusSubmenu.addItem(withTitle: "温度（常驻）", action: nil, keyEquivalent: "")
