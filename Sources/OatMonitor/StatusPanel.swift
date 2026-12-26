@@ -131,9 +131,9 @@ private final class PanelContent: NSHostingView<MenuPanel> {
 @MainActor
 final class StatusPanel: NSPanel {
     private static let beginMenuTracking = Notification.Name("com.apple.HIToolbox.beginMenuTrackingNotification")
-    private static let endMenuTracking = Notification.Name("com.apple.HIToolbox.endMenuTrackingNotification")
+    nonisolated private static let endMenuTracking = Notification.Name("com.apple.HIToolbox.endMenuTrackingNotification")
 
-    private var monitors: [Any] = []
+    nonisolated(unsafe) private var monitors: [Any] = []
     private weak var statusButton: NSStatusBarButton?
     private var onDismiss: ((StatusPanel, OutsideDismissRecord?) -> Void)?
     private let keyCoordinator: PanelKeyCoordinator
@@ -142,7 +142,7 @@ final class StatusPanel: NSPanel {
     private var outsideDismissRecord: OutsideDismissRecord?
     private var isClosing = false
     private var isTrackingMenu = false
-    private var didBeginMenuTracking = false
+    nonisolated(unsafe) private var didBeginMenuTracking = false
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
@@ -179,7 +179,15 @@ final class StatusPanel: NSPanel {
         setAccessibilityLabel("糯米监视器菜单")
     }
 
+    deinit {
+        for token in monitors { NSEvent.removeMonitor(token) }
+        if didBeginMenuTracking {
+            DistributedNotificationCenter.default().post(name: Self.endMenuTracking, object: nil)
+        }
+    }
+
     func present() {
+        guard !isClosing, !didBeginMenuTracking else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduceMotion {
             var start = targetFrame

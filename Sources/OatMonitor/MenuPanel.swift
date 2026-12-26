@@ -499,7 +499,7 @@ private struct TemperaturePlot: View {
     var body: some View {
         Canvas { context, size in
             guard let end = points.last?.date else { return }
-            let values = points.compactMap { $0.values.value(for: resource) }
+            let values = points.compactMap { $0.values.value(for: resource) }.filter(\.isFinite)
             guard let low = values.min(), let high = values.max() else { return }
             let middle = (low + high) / 2
             let spread = max(10, high - low + 3)
@@ -509,7 +509,7 @@ private struct TemperaturePlot: View {
             var segments: [[CGPoint]] = []
             var active: [CGPoint] = []
             for point in points {
-                guard let temperature = point.values.value(for: resource) else {
+                guard let temperature = point.values.value(for: resource), temperature.isFinite else {
                     if !active.isEmpty { segments.append(active); active = [] }
                     continue
                 }

@@ -104,7 +104,7 @@ enum Art {
         }
         let local = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Artwork/Bunny.png")
-        return NSImage(contentsOf: local) ?? NSImage(systemSymbolName: "hare.fill", accessibilityDescription: nil)!
+        return NSImage(contentsOf: local) ?? NSImage(systemSymbolName: "hare.fill", accessibilityDescription: nil) ?? NSImage()
     }()
 
     @MainActor static let icons = NSCache<NSString, NSImage>()

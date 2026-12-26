@@ -9,11 +9,21 @@ final class ProtectedCPUReader {
     }
 
     private let cores: Double
+    private let executableURL: URL
+    private let timeout: TimeInterval
     private var previous: [Int32: Counter] = [:]
     private var lastTime = 0.0
 
-    init(cores: Int = ProcessInfo.processInfo.activeProcessorCount) {
+    init(cores: Int = ProcessInfo.processInfo.activeProcessorCount,
+         executableURL: URL = URL(fileURLWithPath: "/bin/ps"),
+         timeout: TimeInterval = 1.0) {
         self.cores = Double(max(1, cores))
+        self.executableURL = executableURL
+        self.timeout = max(0.05, timeout)
+    }
+
+    private final class ReadResultBox: @unchecked Sendable {
+        var data: Data?
     }
 
     func read(pids: [Int32]) -> [Int32: Double] {
@@ -22,8 +32,10 @@ final class ProtectedCPUReader {
             return [:]
         }
         let output = Pipe()
+        let readHandle = output.fileHandleForReading
+        let writeHandle = output.fileHandleForWriting
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.executableURL = executableURL
         process.arguments = ["-p", pids.map(String.init).joined(separator: ","), "-o", "pid=,time=,lstart="]
         process.environment = ["LC_ALL": "C"]
         process.standardOutput = output
@@ -32,14 +44,37 @@ final class ProtectedCPUReader {
         process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
-            // Drain before waiting. A busy machine can produce more than a pipe buffer.
-            let data = try output.fileHandleForReading.readToEnd()
-            if finished.wait(timeout: .now() + 1) == .success, process.terminationStatus == 0,
-               let data, let text = String(data: data, encoding: .utf8) {
+            try? writeHandle.close()
+        } catch {
+            try? writeHandle.close()
+            try? readHandle.close()
+            previous.removeAll()
+            return [:]
+        }
+
+        // Drain stdout off-thread so a full pipe cannot deadlock and a hung child
+        // process cannot block past the timeout.
+        let readDone = DispatchSemaphore(value: 0)
+        let box = ReadResultBox()
+        DispatchQueue.global(qos: .utility).async {
+            defer {
+                try? readHandle.close()
+                readDone.signal()
+            }
+            box.data = try? readHandle.readToEnd()
+        }
+
+        if finished.wait(timeout: .now() + timeout) == .success {
+            _ = readDone.wait(timeout: .now() + 0.5)
+            if process.terminationStatus == 0,
+               let data = box.data,
+               let text = String(data: data, encoding: .utf8) {
                 return percentages(text, at: ProcessInfo.processInfo.systemUptime)
             }
-        } catch {
-            // Use only native counters until the next pair of successful samples.
+        } else {
+            if process.isRunning { process.terminate() }
+            _ = finished.wait(timeout: .now() + 0.2)
+            _ = readDone.wait(timeout: .now() + 0.2)
         }
         previous.removeAll()
         return [:]

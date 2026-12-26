@@ -239,4 +239,27 @@ final class FanControllerTests: XCTestCase {
         XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -25, precise: true, inverted: true, momentum: true, ended: false, shift: false), 0)
         XCTAssertEqual(acc.consume(deltaX: 0, deltaY: -4, precise: true, inverted: true, momentum: false, ended: false, shift: false), 0)
     }
+
+    @MainActor func testInvalidZeroOrInvertedMaxRPMDisablesControlWithoutDivisionByZero() async throws {
+        let invalid = [
+            FanReading(rpm: 0, minimum: 0, maximum: 0, mode: 0),
+            FanReading(rpm: 2400, minimum: 5000, maximum: 3000, mode: 0)
+        ]
+        let fans = FanController(read: { invalid }, connect: {
+            XCTFail("Invalid fan bounds must never trigger helper connection")
+            return Channel()
+        })
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.readings.count == 2 }
+
+        XCTAssertFalse(fans.showsControlAvailable)
+        XCTAssertFalse(fans.canControl)
+        fans.select(.manual)
+        fans.enterManual(index: 0, percent: 50, linked: true)
+        fans.adjust(0, percent: 60)
+        fans.adjustBoth(percent: 65)
+        XCTAssertEqual(fans.mode, .system)
+        XCTAssertTrue(fans.percentages.allSatisfy(\.isFinite))
+    }
 }

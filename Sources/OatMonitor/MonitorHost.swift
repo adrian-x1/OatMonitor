@@ -12,6 +12,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var panel: StatusPanel?
     private var toggleGuard = PanelToggleGuard()
     private var lastBadge: StatusBadge?
+    private var statusBarView: StatusBarContentView?
+    private var statusCollapseTask: Task<Void, Never>?
     private var statusPrefs = StatusBarPreferences.load()
     private var screenAsleep = false
     private static let thermalAlertKey = "thermalAlertEnabled"
@@ -42,6 +44,25 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             button.action = #selector(didPressStatus)
             button.sendAction(on: [.leftMouseDown, .rightMouseDown])
             button.setAccessibilityIdentifier("NuomiStatus")
+
+            let initialBadge = makeStatusBadge()
+            let barModel = StatusBarModel(badge: initialBadge)
+            let contentView = StatusBarContentView(model: barModel)
+            contentView.translatesAutoresizingMaskIntoConstraints = false
+            status.length = initialBadge.width
+            button.image = nil
+            button.title = ""
+            button.addSubview(contentView)
+            NSLayoutConstraint.activate([
+                contentView.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+                contentView.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                contentView.topAnchor.constraint(equalTo: button.topAnchor),
+                contentView.bottomAnchor.constraint(equalTo: button.bottomAnchor)
+            ])
+            button.setAccessibilityLabel(initialBadge.description)
+            button.toolTip = nil
+            statusBarView = contentView
+            lastBadge = initialBadge
         }
         model.onPin = { [weak self] pinned in self?.window?.level = pinned ? .floating : .normal }
         model.onSummary = { [weak self] in self?.updateStatus() }
@@ -82,6 +103,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusCollapseTask?.cancel()
+        statusCollapseTask = nil
         thermalNotifier.clear()
         model.fans.setStatusMonitoring(false)
         model.fans.stop()
@@ -90,7 +113,10 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let item { NSStatusBar.system.removeStatusItem(item) }
     }
 
-    @objc private func returnFans() { model.fans.stop() }
+    @objc private func returnFans() {
+        panel?.close()
+        model.fans.stop()
+    }
 
     private func syncFanStatusMonitoring() {
         model.fans.setStatusMonitoring(statusPrefs.showFanRPM && !model.paused && !screenAsleep)
@@ -98,6 +124,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func sleepScreen() {
         screenAsleep = true
+        statusCollapseTask?.cancel()
+        statusCollapseTask = nil
+        if let target = lastBadge?.width { item?.length = target }
         thermalAlert.resetTransientState()
         syncFanStatusMonitoring()
         panel?.close()
@@ -109,8 +138,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncFanStatusMonitoring()
     }
 
-    private func updateStatus() {
-        syncFanStatusMonitoring()
+    private func makeStatusBadge() -> StatusBadge {
         let fanOverride: String?
         switch model.fans.mode {
         case .system: fanOverride = nil
@@ -120,14 +148,52 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             fanOverride = "手动 \(avg)%"
         }
         let fanRPM = statusPrefs.showFanRPM ? model.fans.activeMaxRPM : nil
-        let badge = StatusBadge(system: model.system, temperatures: model.thermal.current,
-                                paused: model.paused, showMemory: statusPrefs.showMemory,
-                                fanRPM: fanRPM, fanOverride: fanOverride)
-        guard let button = item?.button, lastBadge != badge else { return }
+        return StatusBadge(system: model.system, temperatures: model.thermal.current,
+                           paused: model.paused, showMemory: statusPrefs.showMemory,
+                           fanRPM: fanRPM, fanOverride: fanOverride)
+    }
+
+    private func updateStatus() {
+        syncFanStatusMonitoring()
+        let badge = makeStatusBadge()
+        guard let status = item, let button = status.button, lastBadge != badge else { return }
+        let previousWidth = lastBadge?.width ?? status.length
+        let targetWidth = badge.width
+        let maxFanRPM = model.fans.readings.map(\.maximum).max()
         lastBadge = badge
-        button.image = badge.image()
         button.setAccessibilityLabel(badge.description)
-        button.toolTip = badge.description
+
+        guard let barView = statusBarView else {
+            status.length = targetWidth
+            return
+        }
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if screenAsleep || reduceMotion {
+            statusCollapseTask?.cancel()
+            statusCollapseTask = nil
+            status.length = targetWidth
+            barView.update(badge: badge, maxFanRPM: maxFanRPM, animated: false)
+            return
+        }
+
+        if targetWidth > previousWidth {
+            statusCollapseTask?.cancel()
+            statusCollapseTask = nil
+            status.length = targetWidth
+            barView.update(badge: badge, maxFanRPM: maxFanRPM, animated: true)
+        } else if targetWidth < previousWidth {
+            statusCollapseTask?.cancel()
+            barView.update(badge: badge, maxFanRPM: maxFanRPM, animated: true)
+            statusCollapseTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled, let self, self.lastBadge?.width == targetWidth else { return }
+                self.item?.length = targetWidth
+                self.statusCollapseTask = nil
+            }
+        } else {
+            barView.update(badge: badge, maxFanRPM: maxFanRPM, animated: true)
+        }
     }
 
     @objc private func didPressStatus() {

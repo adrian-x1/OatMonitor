@@ -21,4 +21,20 @@ final class ProtectedCPUTests: XCTestCase {
         XCTAssertTrue(reader.percentages("41 0:10.0 later", at: 16).isEmpty)
         XCTAssertTrue(reader.percentages("41 0:15.0 later", at: 16).isEmpty)
     }
+
+    func testHungSubprocessTimesOutAndTerminatesWithoutBlocking() throws {
+        let script = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nuomi-hung-\(UUID().uuidString).sh")
+        try "#!/bin/sh\n/bin/sleep 10\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        defer { try? FileManager.default.removeItem(at: script) }
+
+        let reader = ProtectedCPUReader(cores: 4, executableURL: script, timeout: 0.15)
+        let start = ProcessInfo.processInfo.systemUptime
+        let result = reader.read(pids: [1])
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+
+        XCTAssertTrue(result.isEmpty)
+        XCTAssertLessThan(elapsed, 1.0, "Hung child process must be terminated promptly instead of blocking SamplerWorker")
+    }
 }

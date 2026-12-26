@@ -40,6 +40,7 @@ struct StatusBadge: Equatable {
     let used: Int?
     let pressure: Pressure
     let temperature: String
+    let temperatureValue: Double?
     let paused: Bool
     let showMemory: Bool
     let fanRPM: Int?
@@ -54,11 +55,30 @@ struct StatusBadge: Equatable {
         used = system?.memory.map { Int(($0.fraction * 100).rounded()) }
         pressure = system?.pressure ?? .unknown
         let hotter = [temperatures.cpu, temperatures.gpu].compactMap { $0 }.filter(\.isFinite).max()
+        temperatureValue = hotter
         temperature = hotter.map { String(format: "%.0f°C", $0) } ?? "—"
         self.paused = paused
         self.showMemory = showMemory
         self.fanRPM = (fanRPM ?? 0) > 0 ? fanRPM : nil
         self.fanOverride = fanOverride
+    }
+
+    static func == (lhs: StatusBadge, rhs: StatusBadge) -> Bool {
+        lhs.used == rhs.used
+            && lhs.pressure == rhs.pressure
+            && lhs.temperature == rhs.temperature
+            && lhs.paused == rhs.paused
+            && lhs.showMemory == rhs.showMemory
+            && lhs.fanRPM == rhs.fanRPM
+            && lhs.fanOverride == rhs.fanOverride
+    }
+
+    var width: CGFloat {
+        if paused { return 48 }
+        let memWidth: CGFloat = showMemory ? 58 : 0
+        let tempWidth: CGFloat = 48
+        let fanWidth: CGFloat = fanRPM != nil ? 56 : 0
+        return memWidth + tempWidth + fanWidth
     }
 
     init(system: SystemReading?, temperatures: Temperatures, paused: Bool, compact: Bool, fanOverride: String? = nil) {
@@ -87,15 +107,7 @@ struct StatusBadge: Equatable {
     private var memoryText: String { used.map { "\($0)%" } ?? "—" }
 
     @MainActor func image() -> NSImage {
-        let width: CGFloat
-        if paused {
-            width = 48
-        } else {
-            let memWidth: CGFloat = showMemory ? 58 : 0
-            let tempWidth: CGFloat = 48
-            let fanWidth: CGFloat = fanRPM != nil ? 56 : 0
-            width = memWidth + tempWidth + fanWidth
-        }
+        let width = self.width
 
         let result = NSImage(size: .init(width: width, height: 21), flipped: false) { _ in
             func draw(_ value: String, center: CGFloat, size: CGFloat = 12.5, weight: NSFont.Weight = .semibold) {

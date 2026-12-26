@@ -11,8 +11,14 @@ enum FanMode: String, CaseIterable {
 private actor FanProbe {
     private var device: FanHardware?
     func read() throws -> [FanReading] {
-        if device == nil { device = try FanHardware() }
-        return try device!.read()
+        let hardware: FanHardware
+        if let existing = device {
+            hardware = existing
+        } else {
+            hardware = try FanHardware()
+            device = hardware
+        }
+        return try hardware.read()
     }
 }
 
@@ -95,8 +101,11 @@ final class FanController: ObservableObject {
         if externalControl { return "尚未交还系统，请检查其他风扇工具" }
         return note
     }
-    var canControl: Bool { fresh && readings.count == 2 && !externalControl }
-    var showsControlAvailable: Bool { readings.count == 2 && !externalControl }
+    private var hasValidReadings: Bool {
+        readings.count == 2 && readings.allSatisfy { $0.maximum > 0 && $0.minimum >= 0 && $0.minimum <= $0.maximum }
+    }
+    var canControl: Bool { fresh && hasValidReadings && !externalControl }
+    var showsControlAvailable: Bool { hasValidReadings && !externalControl }
 
     private let read: () async throws -> [FanReading]
     private let connect: () async throws -> FanLink
@@ -184,7 +193,7 @@ final class FanController: ObservableObject {
 
     func select(_ next: FanMode) {
         guard next != .system else { stop(); return }
-        guard canControl, !busy, next != mode else { return }
+        guard canControl, !busy, next != mode, hasValidReadings else { return }
         note = nil
         busy = true
         if next == .manual && mode == .system {
@@ -199,7 +208,7 @@ final class FanController: ObservableObject {
     }
 
     func enterManual(index: Int, percent: Double, linked: Bool) {
-        guard canControl, !busy, percent.isFinite, readings.count == 2,
+        guard canControl, !busy, percent.isFinite, hasValidReadings,
               readings.indices.contains(index) else { return }
         if mode == .manual {
             if linked { adjustBoth(percent: percent) } else { adjust(index, percent: percent) }
@@ -257,8 +266,9 @@ final class FanController: ObservableObject {
 
     func adjust(_ index: Int, percent: Double) {
         guard mode == .manual, !busy, canControl, link != nil, percent.isFinite,
-              readings.indices.contains(index) else { return }
+              hasValidReadings, readings.indices.contains(index) else { return }
         let value = readings[index]
+        guard value.maximum > 0 else { return }
         let limit = 100 * Double(value.minimum) / Double(value.maximum)
         let clamped = min(100, max(limit, percent))
         guard clamped != percentages[index] else { return }
@@ -270,10 +280,11 @@ final class FanController: ObservableObject {
 
     func adjustBoth(percent: Double) {
         guard mode == .manual, !busy, canControl, link != nil, percent.isFinite,
-              readings.count == 2 else { return }
+              hasValidReadings else { return }
         var changed = false
         for index in 0..<2 {
             let value = readings[index]
+            guard value.maximum > 0 else { return }
             let limit = 100 * Double(value.minimum) / Double(value.maximum)
             let clamped = min(100, max(limit, percent))
             if clamped != percentages[index] {
@@ -298,7 +309,7 @@ final class FanController: ObservableObject {
             }
             guard !Task.isCancelled, let self, self.session == id else { return }
             sender = nil
-            guard let link, let next = pending, readings.count == 2 else { stop(Self.unavailable); return }
+            guard let link, let next = pending, hasValidReadings else { stop(Self.unavailable); return }
             pending = nil
             let rpm = readings.enumerated().map { i, reading -> Int in
                 if next == .maximum { return reading.maximum }
@@ -342,6 +353,7 @@ final class FanController: ObservableObject {
         scheduleTimeout?.cancel()
         pulse = nil
         sender = nil
+        scheduleTimeout = nil
         pending = nil
         lastSent = nil
         inFlight = false

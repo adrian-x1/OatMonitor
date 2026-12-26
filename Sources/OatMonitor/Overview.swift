@@ -220,7 +220,7 @@ private struct Sparkline: View {
         guard let latest = points.last?.date, let start = points.first?.date else { return [] }
         let period = max(1, latest.timeIntervalSince(start))
         return points.compactMap { item in
-            guard let value = resource == .cpu ? item.cpu : item.gpu else { return nil }
+            guard let value = resource == .cpu ? item.cpu : item.gpu, value.isFinite else { return nil }
             let age = max(0, latest.timeIntervalSince(item.date))
             let x = points.count == 1
                 ? size.width - 5
