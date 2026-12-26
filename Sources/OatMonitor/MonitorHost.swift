@@ -249,7 +249,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             keyCoordinator: keys,
             shouldSuppressAutoDismiss: { [weak self] in
                 guard let self else { return false }
-                return self.model.fans.busy || NSApp.modalWindow != nil
+                return self.model.fans.busy || self.model.power.modes.busy || NSApp.modalWindow != nil
             }
         ) { [weak self] dismissed, outside in
             guard let self else { return }
@@ -264,6 +264,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.panel = nil
                 self.item?.button?.highlight(false)
                 self.model.fans.setVisible(false)
+                self.model.powerPanelChanged(false)
                 self.model.panelVisibilityChanged(false)
             }
         }
@@ -326,6 +327,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let win = notification.object as? NSWindow, win === window else { return }
         win.delegate = nil
         window = nil
+        model.powerPopoverChanged(false)
         model.visibilityChanged(false)
         NSApp.setActivationPolicy(.accessory)
     }

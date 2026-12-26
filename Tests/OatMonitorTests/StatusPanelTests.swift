@@ -8,6 +8,14 @@ final class StatusPanelTests: XCTestCase {
                                          visible: .init(x: 0, y: 0, width: 1920, height: 1050))
     private let original = NSRect(x: 1025, y: 1050, width: 121, height: 30)
 
+    func testExpandedPanelKeepsMenuBarGapEvenOnShortScreen() {
+        for height: CGFloat in [532, 712, 1200] {
+            let frame = primary.frame(for: .init(width: 368, height: height), button: original, click: .init(x: 1052, y: 1070))
+            XCTAssertEqual(frame.maxY, 1045)
+            XCTAssertGreaterThanOrEqual(frame.minY, 3)
+        }
+    }
+
     func testOriginalButtonAndOverflowMenu() {
         let anchor = primary.frame(for: size, button: original, click: .init(x: 1052, y: 1070))
         XCTAssertEqual(anchor.midX, original.midX, accuracy: 0.5)
@@ -87,6 +95,8 @@ final class StatusPanelTests: XCTestCase {
         XCTAssertEqual(PanelShortcut.match(keyCode: 18, charactersIgnoringModifiers: "1", modifiers: []), .memory)
         XCTAssertEqual(PanelShortcut.match(keyCode: 19, charactersIgnoringModifiers: "2", modifiers: []), .cpu)
         XCTAssertEqual(PanelShortcut.match(keyCode: 20, charactersIgnoringModifiers: "3", modifiers: []), .gpu)
+        XCTAssertEqual(PanelShortcut.match(keyCode: 11, charactersIgnoringModifiers: "B", modifiers: []), .power)
+        XCTAssertNil(PanelShortcut.match(keyCode: 11, charactersIgnoringModifiers: "b", modifiers: .command))
         XCTAssertEqual(PanelShortcut.match(keyCode: 3, charactersIgnoringModifiers: "F", modifiers: []), .fans)
         XCTAssertEqual(PanelShortcut.match(keyCode: 9, charactersIgnoringModifiers: "v", modifiers: []), .toggleChart)
         XCTAssertEqual(PanelShortcut.match(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: []), .toggleTheme)

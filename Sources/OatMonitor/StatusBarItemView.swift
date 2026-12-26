@@ -575,6 +575,9 @@ final class StatusBarContentView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .never
         setupLayers()
+        // An unattached view can inherit dark appearance before NSApp exists.
+        let (key, _) = StatusBarGlyphAtlas.resolveAppearance(for: effectiveAppearance, scale: initialScale)
+        if key != atlas.key { atlas = StatusBarGlyphAtlas(appearance: effectiveAppearance, scale: initialScale) }
         applyAtlasToLayers()
         applyBadge(model.badge, spinDeltaDegrees: 0, animated: false)
     }

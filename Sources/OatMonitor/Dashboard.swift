@@ -23,6 +23,7 @@ struct Dashboard: View {
     @Binding var tech: Bool
     @AppStorage("wheel") private var wheel = false
     @State private var selection: PanelSelection?
+    @State private var showPower = false
     @State private var showFans = false
     @Namespace private var tabSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -109,6 +110,20 @@ struct Dashboard: View {
             .accessibilityLabel(tech ? "切换到奶油主题" : "切换到科技主题")
             .help(tech ? "切换到奶油主题" : "切换到科技主题")
             .padding(.trailing, 4)
+
+            IconButton(symbol: "battery.100.bolt", label: "电池与功耗", selected: showPower, size: 16) {
+                showPower.toggle()
+            }
+            .popover(isPresented: $showPower, arrowEdge: .bottom) {
+                PowerDetailView(power: model.power, modes: model.power.modes, back: { showPower = false })
+                    .padding(12)
+                    .frame(width: 368, height: 620)
+                    .foregroundStyle(Palette.ink)
+                    .background { GlassSurface() }
+                    .environment(\.colorScheme, tech ? .dark : .light)
+                    .onAppear { model.powerPopoverChanged(true) }
+                    .onDisappear { model.powerPopoverChanged(false) }
+            }
 
             IconButton(symbol: "fanblades.fill",
                        label: "风扇控制",

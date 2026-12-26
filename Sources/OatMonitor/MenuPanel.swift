@@ -14,6 +14,8 @@ struct MenuPanel: View {
     @AppStorage("menuResource") private var resource: Resource = .memory
     @AppStorage("menuWheel") private var wheel = false
     @State private var selection: Selection?
+    @State private var showsPower = false
+    @State private var cardHeight: CGFloat = 114
     @State private var confirmQuit = false
     @State private var moreAnchor = MenuAnchorBox()
     @Namespace private var modeSpace
@@ -33,29 +35,44 @@ struct MenuPanel: View {
         }
     }
 
+    private var preferredHeight: CGFloat {
+        if showsPower { return 644 }
+        return Self.size.height + (showsFans ? 0 : cardHeight + 10)
+    }
+
     var body: some View {
-        VStack(spacing: 10) {
-            header
-            ZStack {
-                if showsFans {
-                    FanView(fans: model.fans, thermal: model.thermal)
-                        .transition(reduceMotion ? .opacity :
-                                .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                            removal: .move(edge: .trailing).combined(with: .opacity)))
-                } else {
-                    VStack(spacing: 10) {
-                        overview
+        ZStack {
+            if showsPower {
+                PowerDetailView(power: model.power, modes: model.power.modes, back: { setPower(false) })
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+            } else {
+                VStack(spacing: 10) {
+                    header.frame(height: 28)
+                    if showsFans {
+                        FanView(fans: model.fans, thermal: model.thermal)
+                            .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                    } else {
+                        ScrollView(.vertical) {
+                            VStack(spacing: 10) {
+                                PowerOverviewCard(power: model.power, modes: model.power.modes) { setPower(true) }
+                                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { cardHeight = $0 }
+                                VStack(spacing: 10) { overview }.frame(height: 470)
+                            }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.hidden)
+                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
                     }
-                    .transition(reduceMotion ? .opacity :
-                            .asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
-                                        removal: .move(edge: .leading).combined(with: .opacity)))
                 }
+                .transition(reduceMotion ? .opacity : .move(edge: .leading))
             }
-            .clipped()
-            .animation(reduceMotion ? nil : Motion.spring, value: showsFans)
         }
+        .clipped()
+        .animation(reduceMotion ? nil : Motion.spring, value: showsFans)
+        .animation(reduceMotion ? nil : Motion.spring, value: showsPower)
         .padding(12)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width)
+        .onChange(of: preferredHeight, initial: true) { _, height in keyCoordinator.onHeight?(height) }
         .foregroundStyle(Palette.ink)
         .background { GlassSurface(cornerRadius: Self.cornerRadius) }
         .environment(\.colorScheme, tech ? .dark : .light)
@@ -70,14 +87,33 @@ struct MenuPanel: View {
                 confirmQuit = false
                 selection = nil
             }
-            model.panelVisibilityChanged(!value)
+            if value && showsPower { setPower(false) }
+            model.panelVisibilityChanged(!value && !showsPower)
         }
         .onChange(of: tech) { _, value in appearanceChanged(value) }
     }
 
+    private func setPower(_ open: Bool) {
+        confirmQuit = false
+        selection = nil
+        if open { showsFans = false }
+        showsPower = open
+        if open {
+            model.powerPanelChanged(true)
+            model.panelVisibilityChanged(false)
+        } else {
+            model.panelVisibilityChanged(!showsFans)
+            model.powerPanelChanged(false)
+        }
+    }
+
     private func handleShortcut(_ shortcut: PanelShortcut) -> Bool {
         switch shortcut {
+        case .power:
+            setPower(!showsPower)
+            return true
         case .escape:
+            if showsPower { setPower(false); return true }
             if confirmQuit {
                 withAnimation(reduceMotion ? nil : Motion.snappy) { confirmQuit = false }
                 return true
@@ -106,10 +142,11 @@ struct MenuPanel: View {
                 confirmQuit = false
                 selection = nil
                 showsFans.toggle()
+                if showsPower { setPower(false) }
             }
             return true
         case .toggleChart:
-            guard !showsFans, selection == nil else { return false }
+            guard !showsPower, !showsFans, selection == nil else { return false }
             Haptics.tap()
             withAnimation(reduceMotion ? nil : Motion.spring) { wheel.toggle() }
             return true
@@ -129,6 +166,7 @@ struct MenuPanel: View {
     private func selectResource(_ kind: Resource) {
         Haptics.tap()
         withAnimation(reduceMotion ? nil : Motion.snappy) {
+            if showsPower { setPower(false) }
             if showsFans { showsFans = false }
             confirmQuit = false
             selection = nil

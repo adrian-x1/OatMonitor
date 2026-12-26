@@ -44,21 +44,48 @@ final class Monitor: ObservableObject {
     private var panelVisible = false
     private var enabled = false
     var visible: Bool { windowVisible || panelVisible }
+    var scansProcesses: Bool { visible && !powerPanel && !(powerPopover && windowVisible) }
     let interval = 2
     let thermal = ThermalFeed()
     let fans = FanController()
+    let power = PowerFeed()
+    private var powerPanel = false
+    private var powerPopover = false
+
+    func powerPanelChanged(_ open: Bool) {
+        let before = scansProcesses
+        powerPanel = open
+        if before != scansProcesses { restartResources() }
+        syncPower()
+    }
+
+    func powerPopoverChanged(_ open: Bool) {
+        let before = scansProcesses
+        powerPopover = open
+        if before != scansProcesses { restartResources() }
+        syncPower()
+    }
+
+    private func syncPower() {
+        if !enabled || paused { power.update(.off) }
+        else if powerPanel || (powerPopover && windowVisible) { power.update(.detail) }
+        else { power.update(visible ? .overview : .off) }
+    }
+
     private var loop: Task<Void, Never>?
 
     func visibilityChanged(_ visible: Bool) {
-        let before = self.visible
+        let before = scansProcesses
         windowVisible = visible
-        if before != self.visible { restartResources() }
+        if before != scansProcesses { restartResources() }
+        syncPower()
     }
 
     func panelVisibilityChanged(_ visible: Bool) {
-        let before = self.visible
+        let before = scansProcesses
         panelVisible = visible
-        if before != self.visible { restartResources() }
+        if before != scansProcesses { restartResources() }
+        syncPower()
     }
 
     func togglePause() {
@@ -75,6 +102,7 @@ final class Monitor: ObservableObject {
     func stop() {
         enabled = false
         cachedReport = nil
+        syncPower()
         thermal.stop()
         loop?.cancel()
         loop = nil
@@ -83,6 +111,7 @@ final class Monitor: ObservableObject {
     func start() {
         guard !enabled, !paused else { return }
         enabled = true
+        syncPower()
         thermal.start()
         restartResources()
     }
@@ -92,10 +121,13 @@ final class Monitor: ObservableObject {
     private func restartResources() {
         loop?.cancel()
         guard enabled, !paused else { return }
-        history.removeAll(keepingCapacity: true)
-        targets.removeAll()
-        report = nil
-        loop = Task { [weak self, visible, interval] in
+        // Keep the dashboard behind its popover stable while process sampling is suspended.
+        if !windowVisible || scansProcesses {
+            history.removeAll(keepingCapacity: true)
+            targets.removeAll()
+            report = nil
+        }
+        loop = Task { [weak self, visible = scansProcesses, interval] in
             let clock = ContinuousClock()
             var next = clock.now
             let details = visible ? SamplerWorker() : nil
@@ -154,5 +186,90 @@ final class Monitor: ObservableObject {
               let url = target.bundleURL, url.path == reading.bundleURL?.path else { return false }
         return !["com.apple.finder", "com.apple.dock", "com.apple.loginwindow",
                  "com.apple.systemuiserver", "com.apple.WindowManager"].contains(target.bundleIdentifier ?? "")
+    }
+}
+
+private actor PowerWorker {
+    private let reader = PowerReader()
+    private let controller = ChargeToFullController()
+
+    func read(detail: Bool) -> (PowerSample, ChargeStatus)? {
+        guard !Task.isCancelled else { return nil }
+        let sample = reader.read(detail: detail)
+        return (sample, controller.status(sample, now: ProcessInfo.processInfo.systemUptime))
+    }
+
+    func perform(_ action: ChargeAction) -> Bool {
+        controller.perform(action, sample: reader.read(detail: false), now: ProcessInfo.processInfo.systemUptime)
+    }
+}
+
+@MainActor
+final class PowerFeed: ObservableObject {
+    enum Demand { case off, overview, detail }
+    @Published private(set) var sample: PowerSample?
+    @Published private(set) var charge = ChargeStatus()
+    @Published private(set) var flow: PowerFlow?
+    @Published private(set) var busy = false
+    @Published private(set) var error: String?
+    private(set) var demand: Demand = .off
+    let modes = PowerModeController()
+    private let worker = PowerWorker()
+    private var loop: Task<Void, Never>?
+    private var history = FlowHistory()
+
+    func update(_ next: Demand) {
+        guard next != demand else { return }
+        demand = next
+        loop?.cancel()
+        loop = nil
+        modes.setActive(next != .off)
+        if next != .detail {
+            history = FlowHistory()
+            flow = nil
+            sample = nil
+        }
+        if next == .off {
+            charge = ChargeStatus()
+            error = nil
+            return
+        }
+        restart()
+    }
+
+    private func restart() {
+        loop?.cancel()
+        guard demand != .off else { return }
+        let detail = demand == .detail
+        loop = Task { [weak self, worker] in
+            let clock = ContinuousClock()
+            while !Task.isCancelled {
+                let next = clock.now + .seconds(2)
+                guard let (sample, charge) = await worker.read(detail: detail), !Task.isCancelled else { return }
+                self?.accept(sample, charge: charge)
+                try? await clock.sleep(until: next, tolerance: .milliseconds(45))
+            }
+        }
+    }
+
+    private func accept(_ sample: PowerSample, charge: ChargeStatus) {
+        if demand == .detail {
+            flow = history.update(sample, at: ProcessInfo.processInfo.systemUptime)
+            modes.refresh()
+        }
+        self.sample = sample
+        if self.charge != charge { self.charge = charge }
+    }
+
+    func performCharge() {
+        guard !busy, demand != .off else { return }
+        busy = true
+        error = nil
+        Task { [action = charge.action] in
+            let success = await worker.perform(action)
+            if !success && demand != .off { error = "未能确认充电上限，请检查系统电源设置" }
+            busy = false
+            restart()
+        }
     }
 }

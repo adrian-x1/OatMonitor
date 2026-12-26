@@ -16,8 +16,9 @@ struct PanelPlacement {
         let barBottom = sameScreen ? button.minY : screen.maxY - button.height
         let top = min(visible.maxY, barBottom) - 5
         let x = min(max(visible.minX + 6, center - size.width / 2), visible.maxX - size.width - 6)
-        let y = max(visible.minY + 3, top - size.height)
-        return NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+        let height = min(size.height, max(0, top - visible.minY - 3))
+        let y = top - height
+        return NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: height)
     }
 
     static func resolve(button: NSRect, click: NSPoint?, size: NSSize) -> NSRect? {
@@ -88,6 +89,7 @@ enum PanelShortcut: Equatable {
     case cpu
     case gpu
     case fans
+    case power
     case toggleChart
     case toggleTheme
     case togglePause
@@ -111,6 +113,7 @@ enum PanelShortcut: Equatable {
         case "2": return .cpu
         case "3": return .gpu
         case "f": return .fans
+        case "b": return .power
         case "v": return .toggleChart
         case "t": return .toggleTheme
         case " ": return .togglePause
@@ -121,6 +124,7 @@ enum PanelShortcut: Equatable {
 
 @MainActor
 final class PanelKeyCoordinator {
+    var onHeight: ((CGFloat) -> Void)?
     var onShortcut: ((PanelShortcut) -> Bool)?
 }
 
@@ -176,6 +180,9 @@ final class StatusPanel: NSPanel {
         host.layer?.masksToBounds = true
         contentView = host
         setFrame(frame, display: false)
+        self.keyCoordinator.onHeight = { [weak self] height in
+            DispatchQueue.main.async { self?.resizeKeepingTop(height) }
+        }
         setAccessibilityLabel("糯米监视器菜单")
     }
 
@@ -186,13 +193,20 @@ final class StatusPanel: NSPanel {
         }
     }
 
+    private func resizeKeepingTop(_ height: CGFloat) {
+        guard !isClosing, let screen else { return }
+        var next = targetFrame
+        next.size.height = min(ceil(height), targetFrame.maxY - screen.visibleFrame.minY - 3)
+        next.origin.y = targetFrame.maxY - next.height
+        guard frame != next else { return }
+        setFrame(next, display: true)
+        invalidateShadow()
+    }
+
     func present() {
         guard !isClosing, !didBeginMenuTracking else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !reduceMotion {
-            var start = targetFrame
-            start.origin.y += 6
-            setFrame(start, display: false)
             alphaValue = 0
         }
         makeKeyAndOrderFront(nil)
@@ -207,7 +221,6 @@ final class StatusPanel: NSPanel {
                 context.duration = 0.16
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
                 animator().alphaValue = 1
-                animator().setFrame(targetFrame, display: true)
             }
         }
 
@@ -241,7 +254,7 @@ final class StatusPanel: NSPanel {
                         self.statusButton?.highlight(true)
                     }
                 }
-            } else if event.window !== self && event.window !== self.statusButton?.window {
+            } else if event.window !== self && event.window?.parent !== self && event.window !== self.statusButton?.window {
                 self.outsideMouseDown(event)
             }
             return event
@@ -315,6 +328,7 @@ final class StatusPanel: NSPanel {
         let callback = onDismiss
         onDismiss = nil
         keyCoordinator.onShortcut = nil
+        keyCoordinator.onHeight = nil
         for token in monitors { NSEvent.removeMonitor(token) }
         monitors.removeAll()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
