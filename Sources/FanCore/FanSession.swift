@@ -7,7 +7,8 @@ public final class FanSession {
     public private(set) var state: State = .ready
     public private(set) var reason: String?
     private let device: FanDevice
-    private let thermalOK: () -> Bool
+    private let monitoringAvailable: () -> Bool
+    private static let monitoringFailure = "温度探头或电源监测不可用"
     private let clock: () -> Duration
     private var deadline: Duration = .zero
     private var lastTarget: (Int, Int)?
@@ -17,7 +18,7 @@ public final class FanSession {
     public init(device: FanDevice, thermalOK: @escaping () -> Bool,
                 clock: @escaping () -> Duration = FanSession.makeClock()) {
         self.device = device
-        self.thermalOK = thermalOK
+        self.monitoringAvailable = thermalOK
         self.clock = clock
     }
 
@@ -34,7 +35,7 @@ public final class FanSession {
         let now = clock()
         guard state == .ready || state == .controlling else { return false }
         if state == .controlling && now >= deadline { return fail("连接超时，已停止调速") }
-        guard thermalOK() else { return fail("温度保护已触发") }
+        guard monitoringAvailable() else { return fail(Self.monitoringFailure) }
         let target = (left, right)
         if let previous = lastTarget, previous == target { return heartbeat() }
         if let lastWrite, now - lastWrite < .milliseconds(100) {
@@ -71,7 +72,7 @@ public final class FanSession {
         guard state == .controlling else { return }
         let now = clock()
         if now >= deadline { fail("连接超时，已停止调速"); return }
-        if !thermalOK() { fail("温度保护已触发"); return }
+        if !monitoringAvailable() { fail(Self.monitoringFailure); return }
         do {
             let readings = try device.read()
             guard readings.count == 2, readings.allSatisfy({ $0.mode == 1 }) else {

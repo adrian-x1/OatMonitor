@@ -107,15 +107,11 @@ private final class Worker: NSObject, NSXPCListenerDelegate {
         } catch { /* timer retries while the claim remains */ }
     }
 
-    private func safeToControl() -> Bool {
+    private func monitoringAvailable() -> Bool {
         guard !sleeping && !stopping && power != 0 && notifications != nil else { return false }
         let values = temperatures.read()
-        guard temperatures.hasAllProbes, values.cpu != nil, values.gpu != nil,
-              let hottest = temperatures.hottest, hottest < 95 else { return false }
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal, .fair: return true
-        default: return false
-        }
+        // A high reading is valid. Only missing telemetry prevents control.
+        return temperatures.hasAllProbes && values.cpu != nil && values.gpu != nil
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
@@ -124,7 +120,7 @@ private final class Worker: NSObject, NSXPCListenerDelegate {
             guard endpoint == nil, !stopping, !sleeping, !Claim.exists,
                   let device = try? FanHardware(willTakeControl: Claim.begin) else { return false }
             connection.setCodeSigningRequirement(requirement)
-            let session = FanSession(device: device, thermalOK: { [weak self] in self?.safeToControl() == true })
+            let session = FanSession(device: device, thermalOK: { [weak self] in self?.monitoringAvailable() == true })
             let endpoint = FanEndpoint(queue: queue, session: session) { [weak self] in
                 Claim.clear()
                 self?.lastChange = .now

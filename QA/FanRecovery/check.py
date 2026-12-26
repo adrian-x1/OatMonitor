@@ -75,6 +75,7 @@ def verify(tmp):
     try:
         run("./client", worker, "normal", timeout=6)
         wait_for(lambda: "returned" in log.read_text() and not marker.exists())
+        assert log.read_text().splitlines() == ["apply 3300 3700", "apply 7826 7826", "returned"]
         for mode in ["kill", "hung", "worker"]:
             print(mode, flush=True)
             with sp.Popen(["./client", worker, mode], stdout=sp.PIPE, text=True) as proc:
@@ -94,7 +95,7 @@ def verify(tmp):
                     if proc.poll() is None:
                         proc.kill()
         bad = sp.run(["./wrong", worker, "normal"], capture_output=True, timeout=6)
-        assert bad.returncode == 7 and log.read_text().count("apply") == 4 and not marker.exists()
+        assert bad.returncode == 7 and log.read_text().count("apply") == 5 and not marker.exists()
         print("Wrong signature rejected")
     finally:
         print(log.read_text())

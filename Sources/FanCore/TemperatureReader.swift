@@ -16,7 +16,7 @@ public struct Temperatures: Equatable, Sendable {
 public final class TemperatureReader {
     public init() {}
 
-    // Averages are for display. The safety check uses each individual probe.
+    // Peak across all valid CPU and GPU probes in the latest reading.
     public private(set) var hottest: Double?
     private var expected = 0
     private var samples = 0

@@ -24,3 +24,11 @@ final class FanHardware: FanDevice {
   }
   func recoverAfterCrash() throws { trace("recovered") }
 }
+
+// Shadow the imported reader so the real worker must accept and maintain
+// a manual session above the old 95°C cutoff, without heating the Mac.
+final class TemperatureReader {
+  let hasAllProbes = true
+  let hottest: Double? = 102
+  func read() -> Temperatures { Temperatures(cpu: 98, gpu: 85) }
+}

@@ -18,9 +18,15 @@ proxy.setFans(3300, right: 3700) { err in
   print("ack")
   fflush(stdout)
   if CommandLine.arguments.last == "normal" {
-    proxy.releaseFans { e in
-      print("release", e as Any)
-      exit(e == nil ? 0 : 2)
+    // Let the worker check the hot probes before switching to maximum.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
+      proxy.setFans(7826, right: 7826) { error in
+        if let error { print("maximum failed", error); exit(3) }
+        proxy.releaseFans { e in
+          print("release", e as Any)
+          exit(e == nil ? 0 : 2)
+        }
+      }
     }
   }
 }
