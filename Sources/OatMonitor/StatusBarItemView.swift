@@ -172,9 +172,7 @@ final class StatusBarGlyphAtlas {
     }
 
     init(appearance: NSAppearance, scale rawScale: CGFloat) {
-        let (key, label) = Self.resolveAppearance(for: appearance, scale: rawScale)
-        // AppKit applies the template's opacity once. Keep full coverage for solid glyphs.
-        let ink = label.withAlphaComponent(1)
+        let (key, ink) = Self.resolveAppearance(for: appearance, scale: rawScale)
         self.key = key
         self.scale = key.scale
         self.inkColor = ink.cgColor
@@ -209,7 +207,7 @@ final class StatusBarGlyphAtlas {
         self.fanSprite = Self.renderSymbol("fanblades.fill", pointSize: 11.5, weight: .semibold, ink: ink, scale: key.scale)
     }
 
-    private static func makeBitmapContext(size: CGSize, scale: CGFloat) -> CGContext? {
+    fileprivate static func makeBitmapContext(size: CGSize, scale: CGFloat) -> CGContext? {
         let width = max(1, Int(ceil(size.width * scale)))
         let height = max(1, Int(ceil(size.height * scale)))
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
@@ -534,11 +532,11 @@ final class StatusBarContentView: NSView {
     override var allowsVibrancy: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    private var generation: UInt64 = 0
+    private weak var statusButton: NSStatusBarButton?
     private let model: StatusBarModel
     private var atlas: StatusBarGlyphAtlas
 
-    private let templateView = NSImageView()
-    private let glyphMask = CALayer()
     private let memoryContainer = CALayer()
     private let memoryTrackLayer = CAShapeLayer()
     private let memoryArcLayer = CAShapeLayer()
@@ -610,11 +608,60 @@ final class StatusBarContentView: NSView {
         layoutStaticGeometry(for: model.badge, animated: false)
     }
 
+    func attach(to button: NSStatusBarButton) {
+        statusButton = button
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        showTemplate(button)
+    }
+
+    private func showTemplate(_ button: NSStatusBarButton) {
+        // Even hidden descendants receive appearance changes during replica
+        // snapshots, which can rebuild the atlas and trigger another snapshot.
+        isHidden = true
+        if superview != nil { removeFromSuperview() }
+        // Rasterize once per reading, not on each AppKit replica draw.
+        let source = model.badge.image()
+        guard let context = StatusBarGlyphAtlas.makeBitmapContext(size: source.size, scale: 2) else {
+            button.image = source
+            return
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        source.draw(at: .zero, from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let bitmap = context.makeImage() else {
+            button.image = source
+            return
+        }
+        let image = NSImage(cgImage: bitmap, size: source.size)
+        image.isTemplate = true
+        button.image = image
+    }
+
     func update(badge: StatusBadge, maxFanRPM: Int? = nil, animated: Bool) {
-        refreshAtlasIfNeeded()
         guard badge != model.badge else { return }
+        generation &+= 1
+        if animated, let statusButton {
+            if superview !== statusButton {
+                frame = statusButton.bounds
+                autoresizingMask = [.width, .height]
+                statusButton.addSubview(self)
+            }
+            refreshAtlasIfNeeded()
+            statusButton.image = nil
+            isHidden = false
+        }
         let delta = model.update(badge: badge, maxFanRPM: maxFanRPM)
         applyBadge(badge, spinDeltaDegrees: delta, animated: animated)
+        guard let statusButton else { return }
+        guard animated else { showTemplate(statusButton); return }
+
+        // A new sample supersedes the pending handoff, including width changes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, generation] in
+            guard let self, self.generation == generation, let button = self.statusButton else { return }
+            self.showTemplate(button)
+        }
     }
 
     private func refreshAtlasIfNeeded() {
@@ -627,25 +674,8 @@ final class StatusBarContentView: NSView {
     }
 
     private func setupLayers() {
-        // The same status item is composited on each screen. A native template
-        // supplies per-display menu bar contrast, while the existing animated
-        // layers define only its alpha mask. No focus observation is needed.
-        let template = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
-            NSColor.black.setFill()
-            rect.fill()
-            return true
-        }
-        template.isTemplate = true
-        templateView.image = template
-        templateView.imageScaling = .scaleAxesIndependently
-        templateView.setAccessibilityElement(false)
-        templateView.frame = bounds
-        templateView.autoresizingMask = [.width, .height]
-        templateView.wantsLayer = true
-        addSubview(templateView)
-        glyphMask.frame = templateView.bounds
-        templateView.layer?.mask = glyphMask
-        let root = glyphMask
+        guard let root = layer else { return }
+        root.masksToBounds = false
 
         // Memory segment (58 × 21)
         memoryContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
@@ -757,7 +787,6 @@ final class StatusBarContentView: NSView {
 
         let scale = atlas.scale
         layer?.contentsScale = scale
-        glyphMask.contentsScale = scale
 
         memoryTrackLayer.strokeColor = atlas.trackColor
         memoryTrackLayer.contentsScale = scale
@@ -797,7 +826,6 @@ final class StatusBarContentView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        glyphMask.frame = templateView.bounds
         memoryContainer.position = CGPoint(x: 0, y: midY)
 
         let oldTempX = (tempContainer.presentation()?.position.x) ?? tempContainer.position.x

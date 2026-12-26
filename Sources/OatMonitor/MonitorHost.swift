@@ -13,6 +13,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var toggleGuard = PanelToggleGuard()
     private var lastBadge: StatusBadge?
     private var statusBarView: StatusBarContentView?
+    private var replicated: Bool {
+        NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
+    }
     private var statusCollapseTask: Task<Void, Never>?
     private var statusPrefs = StatusBarPreferences.load()
     private var screenAsleep = false
@@ -49,17 +52,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let initialBadge = makeStatusBadge()
             let barModel = StatusBarModel(badge: initialBadge)
             let contentView = StatusBarContentView(model: barModel)
-            contentView.translatesAutoresizingMaskIntoConstraints = false
             status.length = initialBadge.width
-            button.image = nil
             button.title = ""
-            button.addSubview(contentView)
-            NSLayoutConstraint.activate([
-                contentView.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-                contentView.trailingAnchor.constraint(equalTo: button.trailingAnchor),
-                contentView.topAnchor.constraint(equalTo: button.topAnchor),
-                contentView.bottomAnchor.constraint(equalTo: button.bottomAnchor)
-            ])
+            contentView.attach(to: button)
             button.setAccessibilityLabel(initialBadge.description)
             button.toolTip = nil
             statusBarView = contentView
@@ -67,8 +62,10 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onPin = { [weak self] pinned in self?.window?.level = pinned ? .floating : .normal }
         model.onSummary = { [weak self] in self?.updateStatus() }
+        // Multi-display snapshots use the summary tick for all readings.
+        // Keep immediate thermal alerts and user actions on their own paths.
         model.thermal.onSample = { [weak self] temps in
-            self?.updateStatus()
+            self?.updateSensorStatus()
             self?.evaluateThermalAlert(temps)
         }
         model.fans.onFailure = { OperationAlert.show("风扇控制", $0) }
@@ -80,7 +77,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.evaluateThermalAlert(self.model.thermal.current)
             }
         }
-        model.fans.onReadingsChange = { [weak self] in self?.updateStatus() }
+        model.fans.onReadingsChange = { [weak self] in self?.updateSensorStatus() }
         thermalNotifier.onOpenFans = { [weak self] in self?.openFansPanel() }
         thermalNotifier.prepare()
         let notices = NSWorkspace.shared.notificationCenter
@@ -158,6 +155,10 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
                            showPowerWatts: statusPrefs.showPowerWatts, powerWatts: model.statusWatts)
     }
 
+    private func updateSensorStatus() {
+        if !replicated { updateStatus() }
+    }
+
     private func updateStatus() {
         syncFanStatusMonitoring()
         let badge = makeStatusBadge()
@@ -174,10 +175,12 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if screenAsleep || reduceMotion {
+        // A custom animation layer appears at full contrast on every screen.
+        // Only native template images preserve independent menu bar dimming.
+        if screenAsleep || reduceMotion || replicated {
             statusCollapseTask?.cancel()
             statusCollapseTask = nil
-            status.length = targetWidth
+            if status.length != targetWidth { status.length = targetWidth }
             barView.update(badge: badge, maxFanRPM: maxFanRPM, animated: false)
             return
         }
