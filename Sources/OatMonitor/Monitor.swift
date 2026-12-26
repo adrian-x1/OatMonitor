@@ -220,6 +220,7 @@ final class PowerFeed: ObservableObject {
     @Published private(set) var busy = false
     var onFailure: ((String) -> Void)?
     private(set) var demand: Demand = .off
+    private(set) var hasDetailSample = false
     let modes = PowerModeController()
     var onSample: (() -> Void)?
     private let worker = PowerWorker()
@@ -229,6 +230,7 @@ final class PowerFeed: ObservableObject {
     func update(_ next: Demand) {
         guard next != demand else { return }
         demand = next
+        hasDetailSample = false
         loop?.cancel()
         loop = nil
         modes.setActive(next != .off)
@@ -261,6 +263,7 @@ final class PowerFeed: ObservableObject {
 
     private func accept(_ sample: PowerSample, charge: ChargeStatus) {
         if demand == .detail {
+            hasDetailSample = true
             flow = history.update(sample, at: ProcessInfo.processInfo.systemUptime)
             modes.refresh()
         }

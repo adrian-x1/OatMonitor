@@ -24,6 +24,7 @@ struct Dashboard: View {
     @AppStorage("wheel") private var wheel = false
     @State private var selection: PanelSelection?
     @State private var showPower = false
+    @State private var powerHeight: CGFloat = 610
     @State private var showFans = false
     @Namespace private var tabSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -111,9 +112,10 @@ struct Dashboard: View {
                 showPower.toggle()
             }
             .popover(isPresented: $showPower, arrowEdge: .bottom) {
-                PowerDetailView(power: model.power, modes: model.power.modes, back: { showPower = false })
+                PowerDetailView(power: model.power, modes: model.power.modes, back: { showPower = false },
+                                contentHeight: $powerHeight)
                     .padding(12)
-                    .frame(width: 368, height: 620)
+                    .frame(width: 368, height: min(660, powerHeight + 24))
                     .foregroundStyle(Palette.ink)
                     .background { GlassSurface() }
                     .environment(\.colorScheme, tech ? .dark : .light)

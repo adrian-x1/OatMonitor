@@ -49,6 +49,8 @@ struct PowerFlowView: View {
     let flow: PowerFlow
     let interface: String?
 
+    // Scale cards, ribbons and mask together, keeping the chart within the available width.
+    private let scale: CGFloat = 1.22
     private let gap: CGFloat = 6
     private let connectionOverlap: CGFloat = 6
 
@@ -57,8 +59,9 @@ struct PowerFlowView: View {
         let columnHeight = layout.rows.reduce(0) { $0 + $1.height } + CGFloat(max(0, layout.rows.count - 1)) * gap
         let height = max(84, columnHeight)
         GeometryReader { proxy in
+            let width = proxy.size.width / scale
             let source = CGRect(x: 0, y: (height - 84) / 2, width: flow.supplement == nil ? 62 : 76, height: 84)
-            let targets = targetFrames(layout, right: proxy.size.width, top: (height - columnHeight) / 2)
+            let targets = targetFrames(layout, right: width, top: (height - columnHeight) / 2)
             ZStack(alignment: .topLeading) {
                 ZStack {
                     ForEach(flow.rows.indices, id: \.self) { i in
@@ -70,7 +73,7 @@ struct PowerFlowView: View {
                         }
                     }
                 }
-                .frame(width: proxy.size.width, height: height)
+                .frame(width: width, height: height)
                 .mask {
                     PowerFlowRibbonMask(cardFrames: [source] + targets).fill(style: FillStyle(eoFill: true))
                 }
@@ -89,10 +92,12 @@ struct PowerFlowView: View {
                         .position(x: frame.midX, y: frame.midY)
                 }
             }
+            .frame(width: width, height: height)
+            .scaleEffect(scale, anchor: .topLeading)
             .lineLimit(1)
             .foregroundStyle(Palette.ink)
         }
-        .frame(height: height)
+        .frame(height: ceil(height * scale))
     }
 
     private func targetFrames(_ layout: PowerFlowLayout, right: CGFloat, top: CGFloat) -> [CGRect] {

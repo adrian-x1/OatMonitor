@@ -15,6 +15,7 @@ struct MenuPanel: View {
     @AppStorage("menuWheel") private var wheel = false
     @State private var selection: Selection?
     @State private var showsPower = false
+    @State private var powerHeight: CGFloat = 610
     @State private var cardHeight: CGFloat = 104
     @State private var confirmQuit = false
     @State private var moreAnchor = MenuAnchorBox()
@@ -36,14 +37,15 @@ struct MenuPanel: View {
     }
 
     private var preferredHeight: CGFloat {
-        if showsPower { return 644 }
+        if showsPower { return powerHeight + 24 }
         return Self.size.height + (showsFans ? 0 : cardHeight + 10)
     }
 
     var body: some View {
         ZStack {
             if showsPower {
-                PowerDetailView(power: model.power, modes: model.power.modes, back: { setPower(false) })
+                PowerDetailView(power: model.power, modes: model.power.modes, back: { setPower(false) },
+                                contentHeight: $powerHeight)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             } else {
                 VStack(spacing: 10) {
@@ -634,14 +636,14 @@ private struct MenuWheel: View {
         let items = ranking.items
         let shares = ranking.shares
         let active = items.firstIndex { $0.id == hover }
-        let diameter: CGFloat = 114
-        HStack(spacing: 10) {
+        let diameter: CGFloat = 132
+        HStack(spacing: 8) {
             Donut(weights: shares, colors: colors, highlights: active, tech: tech)
                 .frame(width: diameter, height: diameter)
                 .overlay {
                     let entry = items[active ?? 0]
                     VStack(spacing: 1.5) {
-                        AppIcon(app: entry.app, size: 22)
+                        AppIcon(app: entry.app, size: 24)
                         Text(ranking.resource.format(entry.value))
                             .font(.soft(11.5, .bold))
                             .monospacedDigit()
@@ -653,7 +655,7 @@ private struct MenuWheel: View {
                                 .foregroundStyle(Palette.muted)
                         }
                     }
-                    .frame(width: 60)
+                    .frame(width: 70)
                     .allowsHitTesting(false)
                 }
                 .contentShape(Circle())

@@ -5,7 +5,9 @@ struct PowerDetailView: View {
     @ObservedObject var power: PowerFeed
     @ObservedObject var modes: PowerModeController
     let back: () -> Void
-    @State private var showInfo = false
+    @Binding var contentHeight: CGFloat
+    private let headerHeight: CGFloat = 30
+    private let headerGap: CGFloat = 6
     @Namespace private var modeSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -16,7 +18,7 @@ struct PowerDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: headerGap) {
             header
             ScrollView {
                 VStack(spacing: 10) {
@@ -46,6 +48,12 @@ struct PowerDetailView: View {
                 }
                 .padding(.horizontal, 3)
                 .padding(.vertical, 4)
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    ceil(geometry.size.height + headerHeight + headerGap)
+                } action: { height in
+                    // Ignore the provisional overview while the first detail sample loads.
+                    if power.hasDetailSample { contentHeight = height }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
@@ -59,25 +67,11 @@ struct PowerDetailView: View {
                     Image(systemName: "chevron.left").font(.soft(14, .bold)).frame(width: 24)
                     Text(title).font(.soft(15, .bold)).monospacedDigit()
                 }
-                .frame(height: 30).contentShape(Rectangle())
+                .frame(height: headerHeight).contentShape(Rectangle())
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityLabel("返回，\(title)")
             Spacer()
-            IconButton(symbol: "info.circle", label: "功耗与充电说明", selected: showInfo) {
-                showInfo.toggle()
-            }
-            .popover(isPresented: $showInfo, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("功耗与充电说明").font(.soft(14, .bold))
-                    Text("传感器更新有延迟，瞬时读数可能不一致。流向图最多保留 6 秒内的同源数据。")
-                    Text("系统功耗由总供电减去充入电池、内建屏幕和 USB 供电得出，包含芯片、其他部件和转换损耗。整机功耗为独立读数。")
-                    Text("立即充满电会请求 macOS 临时解除充电限制。系统可能延迟开始充电，取消时会恢复已记录的上限。")
-                }
-                .font(.soft(12)).lineSpacing(2).foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(16).frame(width: 280).background(Palette.canvas)
-            }
         }
     }
 
@@ -119,7 +113,18 @@ struct PowerDetailView: View {
     }
 
     private func metric(_ icon: String, _ title: String, _ value: String, _ color: Color = Palette.ink) -> some View {
-        PowerMetricRow(icon: icon, title: title, value: value, color: color)
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.soft(11, .semibold)).frame(width: 16)
+                .foregroundStyle(Palette.muted)
+                .accessibilityHidden(true)
+            Text(title).font(.soft(12)).lineLimit(1).foregroundStyle(Palette.muted)
+            Spacer(minLength: 4)
+            Text(value).font(.soft(12, .semibold)).monospacedDigit().foregroundStyle(color)
+                .lineLimit(1).layoutPriority(1)
+        }
+        .frame(height: 25)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var modeControl: some View {
@@ -167,43 +172,5 @@ struct PowerDetailView: View {
             }
         }
         OperationAlert.show("系统电源设置", "无法打开系统设置，请手动前往「电池」。")
-    }
-}
-
-private struct PowerMetricRow: View {
-    let icon: String
-    let title: String
-    let value: String
-    let color: Color
-    @State private var hovering = false
-    @State private var copied = false
-
-    var body: some View {
-        Button {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            copied = pasteboard.setString(value, forType: .string)
-            if copied { Haptics.align() }
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: copied ? "checkmark" : (hovering ? "doc.on.doc" : icon))
-                    .font(.soft(11, .semibold)).frame(width: 16)
-                    .foregroundStyle(copied ? Palette.mint : Palette.muted)
-                Text(title).font(.soft(12)).lineLimit(1).foregroundStyle(Palette.muted)
-                Spacer(minLength: 4)
-                Text(value).font(.soft(12, .semibold)).monospacedDigit().foregroundStyle(color)
-                    .lineLimit(1).layoutPriority(1)
-            }
-            .frame(height: 24).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("复制\(title) · \(value)")
-        .accessibilityHint("点击复制数值")
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .milliseconds(950))
-            if !Task.isCancelled { copied = false }
-        }
     }
 }
