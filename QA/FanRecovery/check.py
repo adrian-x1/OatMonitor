@@ -73,9 +73,11 @@ def verify(tmp):
     }))
     run("launchctl", "bootstrap", domain, plist)
     try:
+        run("./client", worker, "mode", timeout=6)
+        assert log.read_text().splitlines() == ["mode"] and not marker.exists()
         run("./client", worker, "normal", timeout=6)
         wait_for(lambda: "returned" in log.read_text() and not marker.exists())
-        assert log.read_text().splitlines() == ["apply 3300 3700", "apply 7826 7826", "returned"]
+        assert log.read_text().splitlines() == ["mode", "apply 3300 3700", "apply 7826 7826", "returned"]
         for mode in ["kill", "hung", "worker"]:
             print(mode, flush=True)
             with sp.Popen(["./client", worker, mode], stdout=sp.PIPE, text=True) as proc:
@@ -83,6 +85,10 @@ def verify(tmp):
                     assert select.select([proc.stdout], [], [], 6)[0]
                     assert "ack" in proc.stdout.readline() and marker.exists()
                     if mode == "kill":
+                        claim = marker.stat()
+                        run("./client", worker, "mode", timeout=3)
+                        assert marker.stat().st_ino == claim.st_ino and log.read_text().count("mode") == 2
+                        print("Power-mode connection preserved the active lease", flush=True)
                         proc.kill()
                         proc.wait(timeout=3)
                         wait_for(lambda: log.read_text().count("returned") == 2 and not marker.exists())

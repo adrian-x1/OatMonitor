@@ -26,9 +26,9 @@
 
 ### 首次授权与恢复
 
-首次选择「最大」或「手动」时，macOS 会要求管理员批准安装本地助手。安装记录绑定当前登录用户和应用签名。同一版本正常切换不需要重复授权。更换构建、撤销授权或删除助手后可能需重新批准。若助手无法连接，请检查「系统设置 → 通用 → 登录项与扩展」中后台项目的许可。
+首次选择「最大」「手动」或切换电源模式时，macOS 会要求管理员批准安装本地助手。安装记录绑定当前登录用户和应用签名。同一版本正常切换不需要重复授权。更换构建、撤销授权或删除助手后可能需重新批准。若助手无法连接，请检查「系统设置 → 通用 → 登录项与扩展」中后台项目的许可。
 
-- 助手仅处理双风扇转速、心跳与交还控制。助手位于 `/Library/PrivilegedHelperTools/local.nuomi.OatMonitor.FanService`，启动配置位于 `/Library/LaunchDaemons/local.nuomi.OatMonitor.FanService.plist`。服务按需启动，无活动会话约 20 秒后退出。安装需要写入系统目录，其他用户无权通过这份助手控制风扇。
+- 助手负责双风扇转速、心跳、交还控制与独立的电源模式切换。助手位于 `/Library/PrivilegedHelperTools/local.nuomi.OatMonitor.FanService`，启动配置位于 `/Library/LaunchDaemons/local.nuomi.OatMonitor.FanService.plist`。服务按需启动，无活动会话约 20 秒后退出。安装需要写入系统目录，其他用户无权通过这份助手控制风扇。
 - 正常退出、进程失联、系统休眠或切换用户时交还系统。主程序每 2 秒发送心跳，助手独立检查，约 6–7 秒没有心跳即尝试交还。写入前有临时标记，助手本身异常退出时由 launchd 重新启动并尝试恢复。恢复失败时保留标记并重试。
 - 调速期间助手每秒检查模式、转速和探头完整性。高温或系统热状态变化不会阻止选择「手动」「最大」，也不会让助手自动交还控制。手动模式下请留意温度，避免高负载时转速过低。探头数据不完整或任一侧持续 10 秒没有转动时，助手仍会尝试交还系统。固件拒绝写入或系统服务停用仍可能导致恢复失败。
 - 调速逻辑参考 [Stats 的 SMC 实现](https://github.com/exelban/stats/blob/master/SMC/smc.swift) 和 [Stats 的辅助进程](https://github.com/exelban/stats/blob/master/SMC/Helper/main.swift)，并对照 [MacFan 的 M5 Pro 实机记录](https://github.com/alvinmr/macfan/pull/11) 核对大小写及交还操作。

@@ -3,7 +3,7 @@ import FanCore
 import Foundation
 import Security
 
-/// Only entered after an explicit speed selection, off the main thread.
+/// Only entered after an explicit speed or energy mode selection, off the main thread.
 /// The system service is installed once per signed build. Viewing RPM and
 /// returning to automatic never go through administrator authorization.
 enum FanInstaller {
@@ -12,8 +12,8 @@ enum FanInstaller {
         var errorDescription: String? {
             switch self {
             case .signature: "请使用完整签名的糯米监视器应用"
-            case .denied: "授权已取消，未接管风扇"
-            case .installation: "风扇助手未就绪，请检查系统后台项目"
+            case .denied: "授权已取消"
+            case .installation: "风扇与电源助手未就绪，请检查系统后台项目"
             }
         }
     }
@@ -82,7 +82,11 @@ enum FanInstaller {
                            requirement: req, plist: daemon(client: signature(appCode), uid: getuid()))
     }
 
+    private static let installLock = NSLock()
+
     static func prepare() throws -> String {
+        installLock.lock()
+        defer { installLock.unlock() }
         let package = try package()
         if !package.matchesInstallation() {
             try install(package)
@@ -133,7 +137,7 @@ enum FanInstaller {
         task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         task.arguments = ["-e", """
             on run argv
-                do shell script (item 1 of argv) with administrator privileges with prompt "糯米监视器需要安装风扇助手，用于调速和异常恢复。"
+                do shell script (item 1 of argv) with administrator privileges with prompt "糯米监视器需要安装本地助手，用于风扇调速、异常恢复与电源模式切换。"
             end run
             """, command(package)]
         let err = Pipe()

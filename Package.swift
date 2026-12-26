@@ -6,8 +6,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "FanCore"),
+        .target(name: "PowerUIBridge"),
         .executableTarget(name: "NuomiFanService", dependencies: ["FanCore"]),
-        .executableTarget(name: "OatMonitor", dependencies: ["FanCore"]),
+        .executableTarget(name: "OatMonitor", dependencies: ["FanCore", "PowerUIBridge"]),
         .testTarget(name: "OatMonitorTests", dependencies: ["OatMonitor", "FanCore"])
     ]
 )

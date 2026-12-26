@@ -4,6 +4,7 @@ import Security
 // No arbitrary paths, SMC keys, raw data, or commands cross this interface.
 // Both non-system modes send concrete RPM targets.
 @objc(NuomiFanControl) public protocol FanControlIPC {
+    func setPowerMode(_ mode: Int32, reply: @escaping (String?) -> Void)
     func setFans(_ left: Int32, right: Int32, reply: @escaping (String?) -> Void)
     func renew(_ reply: @escaping (String?) -> Void)
     func releaseFans(_ reply: @escaping (String?) -> Void)
@@ -28,13 +29,28 @@ public enum FanService {
 /// disconnect and termination. A dead session never accepts a new target.
 public final class FanEndpoint: NSObject, FanControlIPC {
     private let queue: DispatchQueue
-    public let session: FanSession
+    public private(set) var session: FanSession?
+    private let acquire: (FanEndpoint) -> FanSession?
+    private let setMode: (Int32, @escaping (String?) -> Void) -> Void
     private let onEnd: () -> Void
     private var ended = false
 
     public init(queue: DispatchQueue, session: FanSession, onEnd: @escaping () -> Void) {
         self.queue = queue
         self.session = session
+        self.acquire = { _ in nil }
+        self.setMode = { _, reply in reply("电源模式不可用") }
+        self.onEnd = onEnd
+    }
+
+    /// The first setFans request acquires the exclusive fan lease. Mode-only
+    /// connections never allocate a session, even on disconnect.
+    public init(queue: DispatchQueue, acquire: @escaping (FanEndpoint) -> FanSession?,
+                setMode: @escaping (Int32, @escaping (String?) -> Void) -> Void,
+                onEnd: @escaping () -> Void) {
+        self.queue = queue
+        self.acquire = acquire
+        self.setMode = setMode
         self.onEnd = onEnd
     }
 
@@ -49,43 +65,55 @@ public final class FanEndpoint: NSObject, FanControlIPC {
         queue.async { self.releaseOnQueue() }
     }
 
+    public func setPowerMode(_ mode: Int32, reply: @escaping (String?) -> Void) {
+        guard (0...2).contains(mode) else { reply("无效的电源模式"); return }
+        setMode(mode, reply)
+    }
+
     public func setFans(_ left: Int32, right: Int32, reply: @escaping (String?) -> Void) {
         queue.async {
-            let ok = self.session.set(left: Int(left), right: Int(right))
-            reply(ok ? nil : self.session.failure)
+            guard !self.ended, let session = self.session ?? self.acquire(self) else {
+                self.ended = true
+                reply("风扇控制不可用或已被占用")
+                return
+            }
+            self.session = session
+            let ok = session.set(left: Int(left), right: Int(right))
+            reply(ok ? nil : session.failure)
             self.finishIfReleased()
         }
     }
 
     public func renew(_ reply: @escaping (String?) -> Void) {
         queue.async {
-            reply(self.session.heartbeat() ? nil : self.session.failure)
+            guard let session = self.session else { reply("尚未开始调速"); return }
+            reply(session.heartbeat() ? nil : session.failure)
             self.finishIfReleased()
         }
     }
 
     public func releaseFans(_ reply: @escaping (String?) -> Void) {
         queue.async {
-            self.session.release()
-            reply(self.session.state == .ended ? nil : self.session.failure)
-            self.finishIfReleased()
+            self.releaseOnQueue()
+            reply(self.ended ? nil : self.session?.failure)
         }
     }
 
     public func checkOnQueue() {
         dispatchPrecondition(condition: .onQueue(queue))
-        session.check()
+        session?.check()
         finishIfReleased()
     }
 
     public func releaseOnQueue() {
         dispatchPrecondition(condition: .onQueue(queue))
+        guard let session else { ended = true; return }
         session.release()
         finishIfReleased()
     }
 
     private func finishIfReleased() {
-        if !ended && session.state == .ended {
+        if !ended && session?.state == .ended {
             ended = true
             onEnd()
         }

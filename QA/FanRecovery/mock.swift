@@ -32,3 +32,12 @@ final class TemperatureReader {
   let hottest: Double? = 102
   func read() -> Temperatures { Temperatures(cpu: 98, gpu: 85) }
 }
+
+// Never run pmset in this harness.
+enum PowerModeCommand {
+  static func set(_ mode: Int32) -> String? {
+    guard mode == 1 else { return "unexpected mode" }
+    trace("mode")
+    return nil
+  }
+}

@@ -19,6 +19,7 @@ private enum Claim {
 
 private final class Worker: NSObject, NSXPCListenerDelegate {
     let queue = DispatchQueue(label: "local.nuomi.fans.watchdog")
+    private let modeQueue = DispatchQueue(label: "local.nuomi.power.mode")
     let listener = NSXPCListener(machServiceName: FanService.id)
     let timer: DispatchSourceTimer
     private let uid: uid_t
@@ -88,7 +89,7 @@ private final class Worker: NSObject, NSXPCListenerDelegate {
 
     private func tick() {
         if let endpoint {
-            if endpoint.session.state == .ready && lastChange.duration(to: .now) >= .seconds(6) {
+            if endpoint.session?.state == .ready && lastChange.duration(to: .now) >= .seconds(6) {
                 endpoint.releaseOnQueue()
             } else {
                 endpoint.checkOnQueue()
@@ -117,18 +118,24 @@ private final class Worker: NSObject, NSXPCListenerDelegate {
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard connection.effectiveUserIdentifier == uid else { return false }
         return queue.sync {
-            guard endpoint == nil, !stopping, !sleeping, !Claim.exists,
-                  let device = try? FanHardware(willTakeControl: Claim.begin) else { return false }
+            guard !stopping, !sleeping else { return false }
             connection.setCodeSigningRequirement(requirement)
-            let session = FanSession(device: device, thermalOK: { [weak self] in self?.monitoringAvailable() == true })
-            let endpoint = FanEndpoint(queue: queue, session: session) { [weak self] in
+            let endpoint = FanEndpoint(queue: queue, acquire: { [weak self, weak connection] endpoint in
+                guard let self, let connection, self.endpoint == nil, !self.stopping, !self.sleeping,
+                      !Claim.exists, let device = try? FanHardware(willTakeControl: Claim.begin) else { return nil }
+                self.endpoint = endpoint
+                self.client = connection
+                self.lastChange = .now
+                return FanSession(device: device, thermalOK: { [weak self] in self?.monitoringAvailable() == true })
+            }, setMode: { [modeQueue] mode, reply in
+                // Never wait for pmset on the watchdog / fan lease queue.
+                modeQueue.async { reply(PowerModeCommand.set(mode)) }
+            }, onEnd: { [weak self] in
                 Claim.clear()
                 self?.lastChange = .now
                 self?.client = nil
                 self?.endpoint = nil
-            }
-            self.endpoint = endpoint
-            self.client = connection
+            })
             lastChange = .now
             endpoint.bind(connection)
             connection.resume()

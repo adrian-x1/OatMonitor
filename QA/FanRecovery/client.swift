@@ -10,6 +10,10 @@ let proxy =
     print("refused", err)
     exit(7)
   } as! FanControlIPC
+if CommandLine.arguments.last == "mode" {
+  proxy.setPowerMode(1) { error in exit(error == nil ? 0 : 2) }
+  dispatchMain()
+}
 proxy.setFans(3300, right: 3700) { err in
   if let err {
     print("failed", err)

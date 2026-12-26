@@ -1,4 +1,5 @@
 #!/bin/zsh
+# 移除风扇调速与电源模式切换共用的本地助手，不更改当前电源模式。
 set -eu
 label=local.nuomi.OatMonitor.FanService
 job="/Library/LaunchDaemons/$label.plist"

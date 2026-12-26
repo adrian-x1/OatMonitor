@@ -43,6 +43,8 @@ enum Launch {
 
     static func sample() {
         let power = PowerReader().read(detail: true)
+        let charge = ChargeState.read()
+        print("PowerUI supported=\(charge.supported), mclLimit=\(charge.limit), enabled=\(charge.enabled)")
         func watts(_ value: Double?) -> String { value.map { String(format: "%.2f W", $0) } ?? "—" }
         print("PDTR \(watts(power.adapter)) · PSTR \(watts(power.system)) · 电池 \(watts(power.battery)) · \(power.displayKey ?? "内建屏幕") \(watts(power.display))")
         print("充电接口 \(power.interface ?? "—") · 最大容量 \(power.health.map { "\($0)%" } ?? "—") · \(power.condition ?? "—")")
