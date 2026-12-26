@@ -62,7 +62,7 @@ final class FanControllerTests: XCTestCase {
         XCTAssertFalse(fans.canControl)
         fans.select(.maximum)
         XCTAssertEqual(fans.mode, .system)
-        XCTAssertNotNil(fans.message)
+        XCTAssertNotNil(fans.statusText)
     }
 
     @MainActor func testReleaseDuringAuthorizationPreventsLaterWrite() async throws {
@@ -91,12 +91,60 @@ final class FanControllerTests: XCTestCase {
         try await until { fans.canControl }
         fans.select(.manual)
         try await until { channel.complete != nil }
+        var failures: [String] = []
+        fans.onFailure = { failures.append($0) }
         channel.failed?("已断开")
+        channel.failed?("重复的断开事件")
         channel.complete?()
         XCTAssertEqual(channel.closes, 1)
         XCTAssertEqual(fans.mode, .system)
         XCTAssertFalse(fans.busy)
-        XCTAssertEqual(fans.message, "已断开")
+        XCTAssertNil(fans.statusText)
+        XCTAssertEqual(failures, ["已断开"])
+    }
+
+    @MainActor func testCancelledAuthorizationReportsOnceWithoutPersistentMessage() async throws {
+        let fans = FanController(read: { Self.sample() }, connect: { throw FanInstaller.Failure.denied })
+        var failures: [String] = []
+        fans.onFailure = { failures.append($0) }
+        fans.setVisible(true)
+        defer { fans.setVisible(false); fans.stop() }
+        try await until { fans.canControl }
+        fans.select(.maximum)
+        try await until { !fans.busy }
+        XCTAssertEqual(failures, ["授权已取消"])
+        XCTAssertEqual(fans.mode, .system)
+        XCTAssertNil(fans.statusText)
+    }
+
+    @MainActor func testMissingReadingsOnlyReportWhenEndingActiveControl() async throws {
+        var available = false
+        var reads = 0
+        let fans = FanController(read: {
+            reads += 1
+            return available ? Self.sample() : []
+        }, connect: { Channel() })
+        var failures: [String] = []
+        fans.onFailure = { failures.append($0) }
+        defer { fans.setVisible(false); fans.stop() }
+        func refresh() async throws {
+            let before = reads
+            fans.setVisible(false)
+            fans.setVisible(true)
+            try await until { reads > before }
+        }
+        try await refresh()
+        XCTAssertTrue(failures.isEmpty)
+        available = true
+        try await refresh()
+        fans.select(.manual)
+        try await until { fans.mode == .manual }
+        available = false
+        try await refresh()
+        try await refresh()
+        XCTAssertEqual(fans.mode, .system)
+        XCTAssertEqual(failures, ["暂时无法读取两只风扇"])
+        XCTAssertNil(fans.statusText)
     }
 
     @MainActor func testAdjustBothUpdatesLeftAndRightInOneRequest() async throws {
@@ -145,7 +193,7 @@ final class FanControllerTests: XCTestCase {
         try await until { fans.canControl }
         XCTAssertTrue(fans.fresh)
 
-        // 若新鲜读数失败，必须清空旧读数并提示不可用
+        // 若新鲜读数失败，必须清空旧读数并禁用控制
         delayRead = false
         shouldFail = true
         fans.setVisible(false)

@@ -6,7 +6,6 @@ struct PowerDetailView: View {
     @ObservedObject var modes: PowerModeController
     let back: () -> Void
     @State private var showInfo = false
-    @State private var settingsFailed = false
     @Namespace private var modeSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,7 +23,7 @@ struct PowerDetailView: View {
                     if let flow = power.flow {
                         PowerFlowView(flow: flow, interface: power.sample?.interface)
                     } else {
-                        Label(power.demand == .off ? "已暂停采样" : (power.sample == nil ? "正在读取电源数据…" : "暂时无法计算能量流向"),
+                        Label(power.sample == nil ? "正在读取电源数据…" : "暂无能量流向数据",
                               systemImage: "bolt.horizontal.circle")
                             .font(.soft(12)).foregroundStyle(Palette.muted)
                             .frame(maxWidth: .infinity, minHeight: 84)
@@ -36,9 +35,7 @@ struct PowerDetailView: View {
                         Text("高电量模式需接入电源后生效")
                             .font(.soft(11)).foregroundStyle(Palette.muted)
                     }
-                    if let error = modes.error { warning(error) }
                     ChargeButton(power: power)
-                    if let error = power.error { warning(error) }
                     Button(action: openSettings) {
                         Label("打开系统电源设置", systemImage: "arrow.up.forward.app")
                             .font(.soft(12, .semibold)).foregroundStyle(Palette.cherry)
@@ -46,7 +43,6 @@ struct PowerDetailView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressScaleStyle())
-                    if settingsFailed { warning("无法打开系统设置，请手动前往「电池」。") }
                 }
                 .padding(.horizontal, 3)
                 .padding(.vertical, 4)
@@ -164,20 +160,13 @@ struct PowerDetailView: View {
         }
     }
 
-    private func warning(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.circle")
-            .foregroundStyle(Palette.hot).font(.soft(11.5, .semibold))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
     private func openSettings() {
         for pane in ["com.apple.Battery-Settings.extension", "com.apple.preference.battery"] {
             if let url = URL(string: "x-apple.systempreferences:" + pane), NSWorkspace.shared.open(url) {
-                settingsFailed = false
                 return
             }
         }
-        settingsFailed = true
+        OperationAlert.show("系统电源设置", "无法打开系统设置，请手动前往「电池」。")
     }
 }
 

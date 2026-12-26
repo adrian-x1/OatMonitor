@@ -62,3 +62,26 @@ final class PowerUITests: XCTestCase {
         XCTAssertEqual(c.status(sample, now: 20).action, .start)
     }
 }
+
+extension PowerUITests {
+    @MainActor
+    func testDeniedAuthorizationRestoresModeAndReportsOnce() async throws {
+        let controller = PowerModeController()
+        controller.prepareHelper = { throw FanInstaller.Failure.denied }
+        var events: [String] = []
+        controller.onFailure = { [weak controller] message in
+            XCTAssertEqual(controller?.mode, .automatic)
+            events.append(message)
+        }
+        controller.setActive(true)
+        defer { controller.setActive(false) }
+        controller.select(.low)
+        for _ in 0..<100 where controller.busy {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertFalse(controller.busy)
+        controller.setActive(false)
+        controller.setActive(true)
+        XCTAssertEqual(events, ["授权已取消"])
+    }
+}

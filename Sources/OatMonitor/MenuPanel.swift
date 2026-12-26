@@ -15,7 +15,7 @@ struct MenuPanel: View {
     @AppStorage("menuWheel") private var wheel = false
     @State private var selection: Selection?
     @State private var showsPower = false
-    @State private var cardHeight: CGFloat = 114
+    @State private var cardHeight: CGFloat = 104
     @State private var confirmQuit = false
     @State private var moreAnchor = MenuAnchorBox()
     @Namespace private var modeSpace
@@ -154,10 +154,6 @@ struct MenuPanel: View {
             Haptics.tap()
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
             return true
-        case .togglePause:
-            Haptics.tap()
-            model.togglePause()
-            return true
         case .closeWindow, .quitApp:
             return false
         }
@@ -190,14 +186,6 @@ struct MenuPanel: View {
                     .contentTransition(.symbolEffect(.replace))
                     .padding(.leading, 5)
                 Text("糯米监视器").font(.soft(15, .bold))
-                if model.paused {
-                    Text("已暂停")
-                        .font(.soft(10.5, .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .background(Palette.rail, in: Capsule())
-                }
                 Spacer()
                 IconButton(symbol: "fanblades.fill",
                            label: model.fans.mode == .system ? "风扇控制（F）" : "风扇控制 · \(model.fans.mode.rawValue)（F）",
@@ -210,11 +198,6 @@ struct MenuPanel: View {
                         selection = nil
                         showsFans = true
                     }
-                }
-                IconButton(symbol: model.paused ? "play.fill" : "pause.fill",
-                           label: model.paused ? "恢复监测（空格）" : "暂停监测（空格）", selected: model.paused, size: 12) {
-                    Haptics.tap()
-                    model.togglePause()
                 }
             }
             IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题（T）" : "科技主题（T）") {
@@ -233,11 +216,7 @@ struct MenuPanel: View {
 
     @ViewBuilder private var overview: some View {
         ResourceCard(kind: .memory, selected: resource == .memory, action: { selectResource(.memory) }) {
-            if tech {
-                MemorySummary(system: model.system, compact: true)
-            } else {
-                creamMemory
-            }
+            memory
         }
         HStack(spacing: 10) {
             ResourceCard(kind: .cpu, selected: resource == .cpu, action: { selectResource(.cpu) }) {
@@ -267,7 +246,7 @@ struct MenuPanel: View {
         .animation(reduceMotion ? nil : Motion.snappy, value: selection?.app.id)
     }
 
-    private var creamMemory: some View {
+    private var memory: some View {
         let memory = model.system?.memory
         let pressure = model.system?.pressure ?? .unknown
         let usedGB = memory.map { Double($0.used) / gigabyte }
@@ -303,10 +282,12 @@ struct MenuPanel: View {
                 }.frame(height: 6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(nsImage: Art.bunny)
-                .resizable().interpolation(.high).scaledToFit()
-                .frame(width: 127, height: 84)
-                .accessibilityHidden(true)
+            Group {
+                if tech { Chip() }
+                else { Image(nsImage: Art.bunny).resizable().interpolation(.high).scaledToFit() }
+            }
+            .frame(width: 127, height: 84)
+            .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
         .frame(height: 100)
@@ -373,11 +354,11 @@ struct MenuPanel: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .transition(.opacity)
                 }
-            } else if !model.paused && model.displayReport == nil && model.history.count < 2 {
+            } else if model.displayReport == nil && model.history.count < 2 {
                 RankingSkeleton()
                     .transition(.opacity)
             } else {
-                Text(model.paused ? "已暂停" : "暂无活动数据")
+                Text("暂无活动数据")
                     .font(.soft(13)).foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -764,8 +745,9 @@ private struct QuickDetail: View {
                         Button("请求退出", role: .destructive) {
                             Haptics.tap()
                             withAnimation(reduceMotion ? nil : Motion.snappy) { confirm = false }
-                            guard Monitor.matches(target, reading: app) else { notice = "应用状态已改变"; return }
-                            notice = target.terminate() ? "已发送退出请求，请留意应用的保存提示。" : "未能退出，请检查应用窗口。"
+                            guard Monitor.matches(target, reading: app) else { OperationAlert.show("退出应用", "应用状态已改变，请刷新后重试。"); return }
+                            if target.terminate() { notice = "已发送退出请求，请留意应用的保存提示。" }
+                            else { OperationAlert.show("退出应用", "未能退出，请检查应用窗口。") }
                         }.buttonStyle(CapsuleAction(primary: true))
                         Button("取消") {
                             withAnimation(reduceMotion ? nil : Motion.snappy) { confirm = false }
@@ -773,7 +755,7 @@ private struct QuickDetail: View {
                     } else {
                         Button("前往") {
                             if Monitor.matches(target, reading: app), target.activate(options: []) { dismiss() }
-                            else { notice = "未能切换到应用，请检查应用窗口。" }
+                            else { OperationAlert.show("切换应用", "未能切换到应用，请检查应用窗口。") }
                         }.buttonStyle(CapsuleAction())
                         Button("退出…") {
                             Haptics.tap()

@@ -23,7 +23,7 @@ struct FanView: View {
                 presetStrip
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
-            if let message = fans.message ?? (fans.busy ? "正在切换…" : nil) {
+            if let message = fans.statusText {
                 HStack(spacing: 7) {
                     Image(systemName: fans.busy ? "hourglass" : "info.circle")
                         .foregroundStyle(Palette.cherry)
@@ -59,7 +59,7 @@ struct FanView: View {
             }
         }
         .animation(reduceMotion ? nil : Motion.spring, value: fans.mode)
-        .animation(reduceMotion ? nil : Motion.micro, value: fans.message)
+        .animation(reduceMotion ? nil : Motion.micro, value: fans.statusText)
         .onAppear { fans.setVisible(true) }
         .onDisappear { fans.setVisible(false) }
     }

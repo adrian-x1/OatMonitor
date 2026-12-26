@@ -92,7 +92,6 @@ enum PanelShortcut: Equatable {
     case power
     case toggleChart
     case toggleTheme
-    case togglePause
     case closeWindow
     case quitApp
 
@@ -116,7 +115,6 @@ enum PanelShortcut: Equatable {
         case "b": return .power
         case "v": return .toggleChart
         case "t": return .toggleTheme
-        case " ": return .togglePause
         default: return nil
         }
     }

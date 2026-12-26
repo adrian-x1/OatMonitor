@@ -129,7 +129,10 @@ final class PowerModeController: ObservableObject {
     @Published private(set) var mode: EnergyMode = .automatic
     @Published private(set) var supportsHigh = false
     @Published private(set) var busy = false
-    @Published private(set) var error: String?
+    var onFailure: ((String) -> Void)?
+    var prepareHelper: () async throws -> String = {
+        try await Task.detached { try FanInstaller.prepare() }.value
+    }
     private var active = false
     private var highToken: Int32 = -1
     private var lowToken: NSObjectProtocol?
@@ -173,15 +176,19 @@ final class PowerModeController: ObservableObject {
         generation += 1
         let previous = mode
         busy = true
-        error = nil
         mode = target
         Task {
+            let failure: String?
             do {
-                let requirement = try await Task.detached { try FanInstaller.prepare() }.value
-                error = await request(target, requirement: requirement)
-            } catch { self.error = error.localizedDescription }
-            if error != nil { mode = previous }
-            else { try? await Task.sleep(for: .milliseconds(700)) }
+                let requirement = try await prepareHelper()
+                failure = await request(target, requirement: requirement)
+            } catch { failure = error.localizedDescription }
+            if let failure {
+                mode = previous
+                onFailure?(failure)
+            } else {
+                try? await Task.sleep(for: .milliseconds(700))
+            }
             busy = false
             refresh(force: true)
         }

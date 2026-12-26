@@ -89,7 +89,7 @@ final class StatusBarModel {
     @discardableResult
     func update(badge: StatusBadge, maxFanRPM: Int? = nil) -> Double {
         let delta: Double
-        if !badge.paused, let rpm = badge.fanRPM, rpm > 0 {
+        if let rpm = badge.fanRPM, rpm > 0 {
             delta = FanSpinStepper.stepAngle(for: rpm, maxRPM: maxFanRPM)
             fanSpinAngle += delta
         } else {
@@ -149,7 +149,6 @@ final class StatusBarGlyphAtlas {
     let wattSprites: [DigitStyle: SpriteTexture]
     let celsiusSprites: [DigitStyle: SpriteTexture]
     let dashSprite: SpriteTexture
-    let pausedSprite: SpriteTexture
     let warningSprite: SpriteTexture
     let unknownSprite: SpriteTexture
     let thermometerSprite: SpriteTexture
@@ -198,11 +197,9 @@ final class StatusBarGlyphAtlas {
         self.celsiusSprites = builtCelsius
 
         let regularFont = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
-        let pausedFont = NSFont.systemFont(ofSize: 12, weight: .medium)
         let badgeFont = NSFont.systemFont(ofSize: 8.5, weight: .black)
 
         self.dashSprite = Self.renderText("—", font: regularFont, ink: ink, scale: key.scale)
-        self.pausedSprite = Self.renderText("已暂停", font: pausedFont, ink: ink, scale: key.scale)
         self.warningSprite = Self.renderText("!", font: badgeFont, ink: ink, scale: key.scale)
         self.unknownSprite = Self.renderText("?", font: badgeFont, ink: ink, scale: key.scale)
         self.thermometerSprite = Self.renderSymbol("thermometer.medium", pointSize: 13, weight: .medium, ink: ink, scale: key.scale)
@@ -538,9 +535,6 @@ final class StatusBarContentView: NSView {
     private let model: StatusBarModel
     private var atlas: StatusBarGlyphAtlas
 
-    private let pausedLayer = CALayer()
-    private let activeContainer = CALayer()
-
     private let memoryContainer = CALayer()
     private let memoryTrackLayer = CAShapeLayer()
     private let memoryArcLayer = CAShapeLayer()
@@ -569,7 +563,6 @@ final class StatusBarContentView: NSView {
     private var hasRenderedInitial = false
     private var lastShownMemory = false
     private var lastShownFan = false
-    private var lastPaused = false
     private var lastUsedPercent: Int?
     private var fanModelAngleRad: Double = 0
 
@@ -633,16 +626,10 @@ final class StatusBarContentView: NSView {
         guard let root = layer else { return }
         root.masksToBounds = false
 
-        pausedLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        root.addSublayer(pausedLayer)
-
-        activeContainer.anchorPoint = CGPoint(x: 0, y: 0)
-        root.addSublayer(activeContainer)
-
         // Memory segment (58 × 21)
         memoryContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
         memoryContainer.bounds = CGRect(x: 0, y: 0, width: 58, height: 21)
-        activeContainer.addSublayer(memoryContainer)
+        root.addSublayer(memoryContainer)
 
         let ringPath = Self.makeMemoryRingPath()
         memoryTrackLayer.path = ringPath
@@ -678,7 +665,7 @@ final class StatusBarContentView: NSView {
         // Temperature segment (48 × 21)
         tempContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
         tempContainer.bounds = CGRect(x: 0, y: 0, width: 48, height: 21)
-        activeContainer.addSublayer(tempContainer)
+        root.addSublayer(tempContainer)
 
         thermometerLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         thermometerLayer.position = CGPoint(x: 6, y: 10.5)
@@ -691,7 +678,7 @@ final class StatusBarContentView: NSView {
         // The optional power segment always reserves space for its largest value.
         powerContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
         powerContainer.bounds = CGRect(x: 0, y: 0, width: StatusBadge.powerWidth, height: 21)
-        activeContainer.addSublayer(powerContainer)
+        root.addSublayer(powerContainer)
         powerDivider.bounds = CGRect(x: 0, y: 0, width: 1, height: 12)
         powerDivider.cornerRadius = 0.5
         powerDivider.position = CGPoint(x: 1, y: 10.5)
@@ -706,7 +693,7 @@ final class StatusBarContentView: NSView {
         // Fan segment (56 × 21)
         fanContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
         fanContainer.bounds = CGRect(x: 0, y: 0, width: 56, height: 21)
-        activeContainer.addSublayer(fanContainer)
+        root.addSublayer(fanContainer)
 
         fanDivider.bounds = CGRect(x: 0, y: 0, width: 1, height: 12)
         fanDivider.cornerRadius = 0.5
@@ -725,7 +712,7 @@ final class StatusBarContentView: NSView {
         overrideDotLayer.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 3.2, height: 3.2), transform: nil)
         overrideDotLayer.bounds = CGRect(x: 0, y: 0, width: 3.2, height: 3.2)
         overrideDotLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        activeContainer.addSublayer(overrideDotLayer)
+        root.addSublayer(overrideDotLayer)
     }
 
     static func makeMemoryRingPath() -> CGPath {
@@ -749,10 +736,6 @@ final class StatusBarContentView: NSView {
 
         let scale = atlas.scale
         layer?.contentsScale = scale
-
-        pausedLayer.contents = atlas.pausedSprite.image
-        pausedLayer.contentsScale = scale
-        pausedLayer.bounds = CGRect(origin: .zero, size: atlas.pausedSprite.size)
 
         memoryTrackLayer.strokeColor = atlas.trackColor
         memoryTrackLayer.contentsScale = scale
@@ -792,8 +775,6 @@ final class StatusBarContentView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        pausedLayer.position = CGPoint(x: 24, y: midY)
-        activeContainer.frame = bounds
         memoryContainer.position = CGPoint(x: 0, y: midY)
 
         let oldTempX = (tempContainer.presentation()?.position.x) ?? tempContainer.position.x
@@ -820,15 +801,8 @@ final class StatusBarContentView: NSView {
         let allowAnim = animated && hasRenderedInitial
         layoutStaticGeometry(for: badge, animated: allowAnim)
 
-        // 1. Paused vs Active crossfade
-        if !hasRenderedInitial || lastPaused != badge.paused {
-            animateOpacity(pausedLayer, to: badge.paused ? 1 : 0, duration: allowAnim ? 0.20 : 0)
-            animateOpacity(activeContainer, to: badge.paused ? 0 : 1, duration: allowAnim ? 0.20 : 0)
-            lastPaused = badge.paused
-        }
-
-        // 2. Memory segment visibility + ring + digits
-        let showMemory = !badge.paused && badge.showMemory
+        // Memory segment visibility + ring + digits
+        let showMemory = badge.showMemory
         if !hasRenderedInitial || lastShownMemory != showMemory {
             animateSegment(memoryContainer, visible: showMemory, animated: allowAnim, scaleFrom: 0.90)
             lastShownMemory = showMemory
@@ -839,7 +813,7 @@ final class StatusBarContentView: NSView {
             memoryDigits.update(value: badge.used, style: memStyle, suffix: .percent, atlas: atlas, animated: allowAnim)
         }
 
-        // 3. Temperature segment digits
+        // Temperature segment digits
         let tempInt: Int? = badge.temperatureValue.flatMap { value -> Int? in
             guard value.isFinite else { return nil }
             let rounded = Int(value.rounded())
@@ -848,7 +822,7 @@ final class StatusBarContentView: NSView {
         let tempStyle: StatusBarGlyphAtlas.DigitStyle = badge.temperature.count >= 5 ? .compact : .regular
         tempDigits.update(value: tempInt, style: tempStyle, suffix: .celsius, atlas: atlas, animated: allowAnim)
 
-        let showPower = !badge.paused && badge.showPowerWatts
+        let showPower = badge.showPowerWatts
         if !hasRenderedInitial || lastShownPower != showPower {
             animateSegment(powerContainer, visible: showPower, animated: allowAnim, scaleFrom: 0.90)
         }
@@ -860,8 +834,8 @@ final class StatusBarContentView: NSView {
         }
         lastShownPower = showPower
 
-        // 4. Fan segment visibility + pure GPU rotation + rolling RPM
-        let showFan = !badge.paused && badge.fanRPM != nil
+        // Fan segment visibility + pure GPU rotation + rolling RPM
+        let showFan = badge.fanRPM != nil
         if !hasRenderedInitial || lastShownFan != showFan {
             animateSegment(fanContainer, visible: showFan, animated: allowAnim, scaleFrom: 0.86)
             lastShownFan = showFan
@@ -874,8 +848,8 @@ final class StatusBarContentView: NSView {
             }
         }
 
-        // 5. Fan override dot
-        let showDot = !badge.paused && badge.fanOverride != nil
+        // Fan override dot
+        let showDot = badge.fanOverride != nil
         animateOpacity(overrideDotLayer, to: showDot ? 1 : 0, duration: allowAnim ? 0.18 : 0)
 
         hasRenderedInitial = true

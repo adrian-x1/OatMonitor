@@ -9,23 +9,20 @@ struct PowerOverviewCard: View {
     private var loading: Bool { power.sample == nil }
 
     var body: some View {
-        VStack(spacing: 8) {
-            header
-            HStack(spacing: 8) {
+        VStack(spacing: 6) {
+            header.padding(.horizontal, 4)
+            HStack(spacing: 6) {
                 let unplugged = !sample.connected && (sample.adapter ?? 0) < 0.05
                 tile(loading ? "充电器输入" : sample.adapterTitle, symbol: unplugged ? "powerplug" : "powerplug.fill",
                      value: sample.adapter, tint: Palette.powerInput)
                 batteryTile
                 tile("整机功耗", symbol: "laptopcomputer", value: sample.system, tint: Palette.powerTotal, highlighted: true)
             }
-            ChargeButton(power: power)
-            ForEach([modes.error, power.error].compactMap { $0 }, id: \.self) { message in
-                Text(message).font(.soft(11, .semibold)).foregroundStyle(Palette.hot)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .padding(10)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
         .panel(radius: 16)
+        .padding(.horizontal, 2)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -46,7 +43,7 @@ struct PowerOverviewCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
                 .redacted(reason: loading ? .placeholder : [])
-                Spacer(minLength: modes.supportsHigh ? 68 : 34)
+                Spacer(minLength: CGFloat((modes.supportsHigh ? 2 : 1) + (power.charge.action == .hidden ? 0 : 1)) * 33)
                 Image(systemName: "chevron.right")
                     .font(.soft(12, .bold)).foregroundStyle(Palette.muted)
                     .frame(width: 18)
@@ -58,6 +55,7 @@ struct PowerOverviewCard: View {
         .help("查看功耗与电源详情（B）")
         .overlay(alignment: .trailing) {
             HStack(spacing: 3) {
+                ChargeButton(power: power, compact: true)
                 if modes.supportsHigh { shortcut(.high, symbol: "bolt.batteryblock.fill") }
                 shortcut(.low, symbol: modes.mode == .low ? "leaf.fill" : "leaf")
             }
@@ -132,7 +130,7 @@ struct PowerOverviewCard: View {
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(height: 48)
         .background(tint.opacity(highlighted ? 0.16 : 0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .accessibilityElement(children: .combine)
     }
@@ -140,6 +138,7 @@ struct PowerOverviewCard: View {
 
 struct ChargeButton: View {
     @ObservedObject var power: PowerFeed
+    var compact: Bool = false
 
     var body: some View {
         switch power.charge.action {
@@ -150,19 +149,27 @@ struct ChargeButton: View {
         }
     }
 
-    private func action(_ title: String, symbol: String) -> some View {
-        Button {
-            Haptics.tap()
-            power.performCharge()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                Text(title)
+    @ViewBuilder private func action(_ title: String, symbol: String) -> some View {
+        if compact {
+            IconButton(symbol: symbol, label: title, selected: power.charge.action != .start, size: 14) {
+                Haptics.tap()
+                power.performCharge()
             }
-            .frame(maxWidth: .infinity)
+            .disabled(power.busy)
+        } else {
+            Button {
+                Haptics.tap()
+                power.performCharge()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol)
+                    Text(title)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(CapsuleAction(primary: power.charge.action == .start))
+            .disabled(power.busy)
+            .opacity(power.busy ? 0.6 : 1)
         }
-        .buttonStyle(CapsuleAction(primary: power.charge.action == .start))
-        .disabled(power.busy)
-        .opacity(power.busy ? 0.6 : 1)
     }
 }

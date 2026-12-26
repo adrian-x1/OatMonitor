@@ -30,12 +30,11 @@ final class Monitor: ObservableObject {
     private let cacheTTL: TimeInterval = 15
     var displayReport: Report? {
         if let report { return report }
-        guard !paused, let cachedReport,
+        guard let cachedReport,
               Date().timeIntervalSince(cachedReport.snapshot.date) <= cacheTTL else { return nil }
         return cachedReport
     }
     private(set) var history: [SamplePoint] = []
-    @Published private(set) var paused = false
     private(set) var targets: [String: NSRunningApplication] = [:]
     @Published var pinned = false {
         didSet { onPin?(pinned) }
@@ -58,7 +57,7 @@ final class Monitor: ObservableObject {
         didSet { if !showPowerWatts { backgroundWatts = nil } }
     }
     var statusWatts: Double? {
-        guard enabled, !paused, showPowerWatts else { return nil }
+        guard enabled, showPowerWatts else { return nil }
         return power.demand == .off ? backgroundWatts : power.sample?.system
     }
     private var powerPanel = false
@@ -79,8 +78,8 @@ final class Monitor: ObservableObject {
     }
 
     private func syncPower() {
-        if !enabled || paused || powerPanel || visible { backgroundWatts = nil }
-        if !enabled || paused { power.update(.off) }
+        if !enabled || powerPanel || visible { backgroundWatts = nil }
+        if !enabled { power.update(.off) }
         else if powerPanel || (powerPopover && windowVisible) { power.update(.detail) }
         else { power.update(visible ? .overview : .off) }
     }
@@ -101,17 +100,6 @@ final class Monitor: ObservableObject {
         syncPower()
     }
 
-    func togglePause() {
-        paused.toggle()
-        if paused {
-            cachedReport = nil
-            stop()
-        } else {
-            start()
-        }
-        onSummary?()
-    }
-
     func stop() {
         enabled = false
         cachedReport = nil
@@ -122,7 +110,7 @@ final class Monitor: ObservableObject {
     }
 
     func start() {
-        guard !enabled, !paused else { return }
+        guard !enabled else { return }
         enabled = true
         power.onSample = { [weak self] in
             guard let self, showPowerWatts else { return }
@@ -137,7 +125,7 @@ final class Monitor: ObservableObject {
     // worker gets its own CPU/GPU baselines, never spanning an idle interval.
     private func restartResources() {
         loop?.cancel()
-        guard enabled, !paused else { return }
+        guard enabled else { return }
         // Keep the dashboard behind its popover stable while process sampling is suspended.
         if !windowVisible || scansProcesses {
             history.removeAll(keepingCapacity: true)
@@ -230,7 +218,7 @@ final class PowerFeed: ObservableObject {
     @Published private(set) var charge = ChargeStatus()
     @Published private(set) var flow: PowerFlow?
     @Published private(set) var busy = false
-    @Published private(set) var error: String?
+    var onFailure: ((String) -> Void)?
     private(set) var demand: Demand = .off
     let modes = PowerModeController()
     var onSample: (() -> Void)?
@@ -251,7 +239,6 @@ final class PowerFeed: ObservableObject {
         }
         if next == .off {
             charge = ChargeStatus()
-            error = nil
             return
         }
         restart()
@@ -285,10 +272,9 @@ final class PowerFeed: ObservableObject {
     func performCharge() {
         guard !busy, demand != .off else { return }
         busy = true
-        error = nil
         Task { [action = charge.action] in
             let success = await worker.perform(action)
-            if !success && demand != .off { error = "未能确认充电上限，请检查系统电源设置" }
+            if !success { onFailure?("未能确认充电上限，请检查系统电源设置。") }
             busy = false
             restart()
         }

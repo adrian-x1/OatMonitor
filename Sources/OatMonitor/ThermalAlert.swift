@@ -36,13 +36,8 @@ struct ThermalAlertMonitor {
 
     mutating func evaluate(temperatures: Temperatures,
                            fanMode: FanMode,
-                           paused: Bool,
                            fansPanelOpen: Bool,
                            now: TimeInterval) -> ThermalAlertEvent {
-        if paused {
-            streak = 0
-            return .none
-        }
         if fanMode != .system {
             streak = 0
             if isActive {
@@ -114,7 +109,7 @@ protocol ThermalNotifier: AnyObject {
 
 @MainActor
 final class SystemThermalNotifier: NSObject, ThermalNotifier, UNUserNotificationCenterDelegate {
-    private static let notificationID = "local.nuomi.OatMonitor.thermalHigh"
+    nonisolated private static let notificationID = "local.nuomi.OatMonitor.thermalHigh"
     private static let categoryID = "local.nuomi.OatMonitor.thermal"
     nonisolated private static let openFansActionID = "local.nuomi.OatMonitor.openFans"
 
@@ -192,7 +187,7 @@ final class SystemThermalNotifier: NSObject, ThermalNotifier, UNUserNotification
     ) {
         let shouldOpen = response.actionIdentifier == UNNotificationDefaultActionIdentifier
             || response.actionIdentifier == Self.openFansActionID
-        if shouldOpen {
+        if response.notification.request.identifier == Self.notificationID && shouldOpen {
             Task { @MainActor [weak self] in
                 self?.onOpenFans?()
             }

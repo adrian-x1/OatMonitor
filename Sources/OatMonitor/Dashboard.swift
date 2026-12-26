@@ -34,10 +34,6 @@ struct Dashboard: View {
             if let report = model.report {
                 Overview(report: report, history: model.history, thermal: model.thermal)
                 rankings(report).padding(.top, 15)
-            } else if model.paused {
-                Button("恢复监测") { model.togglePause() }
-                    .buttonStyle(CapsuleAction(primary: true))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView("正在读取系统数据…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -140,27 +136,6 @@ struct Dashboard: View {
                     .background { GlassSurface(cornerRadius: 16) }
                     .environment(\.colorScheme, tech ? .dark : .light)
             }
-
-            Button {
-                Haptics.tap()
-                model.togglePause()
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(model.paused ? Palette.muted : Palette.green)
-                        .frame(width: 7, height: 7)
-                    Text(model.paused ? "已暂停" : "\(model.interval) 秒")
-                        .font(.soft(12.5, .medium))
-                        .foregroundStyle(Palette.muted)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(Palette.rail.opacity(0.65), in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(PressScaleStyle(scale: 0.96))
-            .disabled(!model.paused && model.report == nil)
-            .help(model.paused ? "点击恢复监测" : "采样周期 \(model.interval) 秒，点击暂停监测")
 
             Capsule().fill(Palette.border).frame(width: 1, height: 15)
             IconButton(symbol: model.pinned ? "pin.fill" : "pin", label: model.pinned ? "取消置顶" : "窗口置顶", selected: model.pinned) {

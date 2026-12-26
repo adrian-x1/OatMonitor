@@ -87,7 +87,7 @@ final class FanController: ObservableObject {
     @Published private(set) var fresh = false
     @Published private(set) var percentages: [Double] = [70, 70]
     @Published private(set) var busy = false
-    @Published private var note: String?
+    var onFailure: ((String) -> Void)?
     var onModeChange: (() -> Void)?
     var onReadingsChange: (() -> Void)?
     var activeMaxRPM: Int? {
@@ -97,9 +97,9 @@ final class FanController: ObservableObject {
     private var externalControl: Bool {
         mode == .system && !busy && readings.contains(where: { $0.mode != 0 })
     }
-    var message: String? {
+    var statusText: String? {
         if externalControl { return "尚未交还系统，请检查其他风扇工具" }
-        return note
+        return busy ? "正在切换…" : nil
     }
     private var hasValidReadings: Bool {
         readings.count == 2 && readings.allSatisfy { $0.maximum > 0 && $0.minimum >= 0 && $0.minimum <= $0.maximum }
@@ -171,11 +171,11 @@ final class FanController: ObservableObject {
                     let changed = readings != values
                     if changed { readings = values }
                     if panelVisible && !fresh { fresh = true }
-                    if note == Self.unavailable { note = nil }
                     if changed { onReadingsChange?() }
                 } else {
                     fresh = false
-                    if panelVisible || mode != .system {
+                    // Passive probes can fail repeatedly. Only interrupt an actual control request.
+                    if busy || mode != .system {
                         stop(Self.unavailable)
                     }
                     if !readings.isEmpty {
@@ -194,7 +194,6 @@ final class FanController: ObservableObject {
     func select(_ next: FanMode) {
         guard next != .system else { stop(); return }
         guard canControl, !busy, next != mode, hasValidReadings else { return }
-        note = nil
         busy = true
         if next == .manual && mode == .system {
             percentages = readings.map { min(100, max(70, (Double($0.rpm) * 100 / Double($0.maximum)).rounded(.up))) }
@@ -214,7 +213,6 @@ final class FanController: ObservableObject {
             if linked { adjustBoth(percent: percent) } else { adjust(index, percent: percent) }
             return
         }
-        note = nil
         var nextTargets = readings.map { reading -> Double in
             if mode == .maximum { return 100 }
             let current = (Double(reading.rpm) * 100 / Double(reading.maximum)).rounded(.up)
@@ -361,6 +359,6 @@ final class FanController: ObservableObject {
         link = nil
         mode = .system
         busy = false
-        note = reason
+        if let reason { onFailure?(reason) }
     }
 }

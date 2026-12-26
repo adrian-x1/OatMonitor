@@ -70,8 +70,8 @@ final class StatusPanelTests: XCTestCase {
     }
 
     func testStatusBadgeReflectsFanOverrideInDescriptionAndEquality() {
-        let normal = StatusBadge(system: nil, temperatures: .init(cpu: 60, gpu: 55), paused: false, compact: false)
-        let manual = StatusBadge(system: nil, temperatures: .init(cpu: 60, gpu: 55), paused: false, compact: false, fanOverride: "手动 65%")
+        let normal = StatusBadge(system: nil, temperatures: .init(cpu: 60, gpu: 55), compact: false)
+        let manual = StatusBadge(system: nil, temperatures: .init(cpu: 60, gpu: 55), compact: false, fanOverride: "手动 65%")
         XCTAssertNotEqual(normal, manual)
         XCTAssertFalse(normal.description.contains("风扇"))
         XCTAssertTrue(manual.description.contains("风扇手动 65%"))
@@ -100,7 +100,7 @@ final class StatusPanelTests: XCTestCase {
         XCTAssertEqual(PanelShortcut.match(keyCode: 3, charactersIgnoringModifiers: "F", modifiers: []), .fans)
         XCTAssertEqual(PanelShortcut.match(keyCode: 9, charactersIgnoringModifiers: "v", modifiers: []), .toggleChart)
         XCTAssertEqual(PanelShortcut.match(keyCode: 17, charactersIgnoringModifiers: "t", modifiers: []), .toggleTheme)
-        XCTAssertEqual(PanelShortcut.match(keyCode: 49, charactersIgnoringModifiers: " ", modifiers: []), .togglePause)
+        XCTAssertNil(PanelShortcut.match(keyCode: 49, charactersIgnoringModifiers: " ", modifiers: []))
         XCTAssertEqual(PanelShortcut.match(keyCode: 13, charactersIgnoringModifiers: "w", modifiers: [.command]), .closeWindow)
         XCTAssertEqual(PanelShortcut.match(keyCode: 12, charactersIgnoringModifiers: "q", modifiers: [.command]), .quitApp)
 

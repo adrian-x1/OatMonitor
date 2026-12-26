@@ -71,6 +71,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.updateStatus()
             self?.evaluateThermalAlert(temps)
         }
+        model.fans.onFailure = { OperationAlert.show("风扇控制", $0) }
+        model.power.onFailure = { OperationAlert.show("电池充电", $0) }
+        model.power.modes.onFailure = { OperationAlert.show("电源模式", $0) }
         model.fans.onModeChange = { [weak self] in
             self?.updateStatus()
             if let self {
@@ -120,7 +123,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func syncFanStatusMonitoring() {
-        model.fans.setStatusMonitoring(statusPrefs.showFanRPM && !model.paused && !screenAsleep)
+        model.fans.setStatusMonitoring(statusPrefs.showFanRPM && !screenAsleep)
     }
 
     @objc private func sleepScreen() {
@@ -150,7 +153,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let fanRPM = statusPrefs.showFanRPM ? model.fans.activeMaxRPM : nil
         return StatusBadge(system: model.system, temperatures: model.thermal.current,
-                           paused: model.paused, showMemory: statusPrefs.showMemory,
+                           showMemory: statusPrefs.showMemory,
                            fanRPM: fanRPM, fanOverride: fanOverride,
                            showPowerWatts: statusPrefs.showPowerWatts, powerWatts: model.statusWatts)
     }
@@ -348,7 +351,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.visibilityChanged(!NSApp.isHidden && !window.isMiniaturized && window.occlusionState.contains(.visible))
     }
 
-    @objc func togglePause() { model.togglePause() }
     @objc private func togglePin() { model.pinned.toggle() }
 
     @objc private func toggleStatusMemory() {
@@ -405,7 +407,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch thermalAlert.evaluate(
             temperatures: temperatures,
             fanMode: model.fans.mode,
-            paused: model.paused,
             fansPanelOpen: fansPanelOpen,
             now: ProcessInfo.processInfo.systemUptime
         ) {
@@ -432,7 +433,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "").target = self
-        menu.addItem(withTitle: model.paused ? "恢复监测" : "暂停监测", action: #selector(togglePause), keyEquivalent: "").target = self
         let statusBarRoot = menu.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
         let statusSubmenu = NSMenu(title: "菜单栏显示")
         let tempItem = statusSubmenu.addItem(withTitle: "温度（常驻）", action: nil, keyEquivalent: "")
@@ -486,7 +486,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let windows = NSMenu(title: "窗口")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windows
         windows.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "1").target = self
-        windows.addItem(withTitle: "暂停或恢复监测", action: #selector(togglePause), keyEquivalent: "P").target = self
         windows.addItem(withTitle: "切换置顶", action: #selector(togglePin), keyEquivalent: "T").target = self
         windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

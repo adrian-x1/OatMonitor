@@ -68,7 +68,7 @@ struct ManagementPanel: View {
 
     private func target(_ app: AppReading) -> NSRunningApplication? {
         guard let target = targets[app.id], Monitor.matches(target, reading: app) else {
-            notice = "这次采样中的应用已退出或状态有变，请返回主界面重新查看。"
+            OperationAlert.show("应用状态已改变", "这次采样中的应用已退出或状态有变，请返回主界面重新查看。")
             return nil
         }
         return target
@@ -77,13 +77,16 @@ struct ManagementPanel: View {
     private func activate(_ app: AppReading) {
         guard let target = target(app) else { return }
         if target.activate(options: []) { dismiss() }
-        else { notice = "未能切换到这个应用，请从程序坞打开。" }
+        else { OperationAlert.show("切换应用", "未能切换到这个应用，请从程序坞打开。") }
     }
 
     private func quit(_ app: AppReading) {
         guard let target = target(app) else { return }
-        notice = target.terminate() ? "已向 \(app.name) 发送退出请求。请留意它的保存提示。" :
-                                      "应用没有接受退出请求，请先检查它的窗口。"
+        if target.terminate() {
+            notice = "已向 \(app.name) 发送退出请求。请留意它的保存提示。"
+        } else {
+            OperationAlert.show("退出应用", "应用没有接受退出请求，请先检查它的窗口。")
+        }
     }
 }
 

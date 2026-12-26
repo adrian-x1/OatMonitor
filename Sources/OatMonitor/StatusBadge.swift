@@ -45,7 +45,6 @@ struct StatusBadge: Equatable {
     let pressure: Pressure
     let temperature: String
     let temperatureValue: Double?
-    let paused: Bool
     let showMemory: Bool
     let fanRPM: Int?
     let fanOverride: String?
@@ -55,7 +54,6 @@ struct StatusBadge: Equatable {
 
     init(system: SystemReading?,
          temperatures: Temperatures,
-         paused: Bool,
          showMemory: Bool = true,
          fanRPM: Int? = nil,
          fanOverride: String? = nil,
@@ -66,12 +64,11 @@ struct StatusBadge: Equatable {
         let hotter = [temperatures.cpu, temperatures.gpu].compactMap { $0 }.filter(\.isFinite).max()
         temperatureValue = hotter
         temperature = hotter.map { String(format: "%.0f°C", $0) } ?? "—"
-        self.paused = paused
         self.showMemory = showMemory
         self.fanRPM = (fanRPM ?? 0) > 0 ? fanRPM : nil
         self.fanOverride = fanOverride
         self.showPowerWatts = showPowerWatts
-        if showPowerWatts, !paused, let powerWatts, powerWatts > 0, powerWatts <= 1000 {
+        if showPowerWatts, let powerWatts, powerWatts > 0, powerWatts <= 1000 {
             self.powerWatts = Int(powerWatts.rounded())
         } else {
             self.powerWatts = nil
@@ -82,7 +79,6 @@ struct StatusBadge: Equatable {
         lhs.used == rhs.used
             && lhs.pressure == rhs.pressure
             && lhs.temperature == rhs.temperature
-            && lhs.paused == rhs.paused
             && lhs.showMemory == rhs.showMemory
             && lhs.fanRPM == rhs.fanRPM
             && lhs.fanOverride == rhs.fanOverride
@@ -91,20 +87,18 @@ struct StatusBadge: Equatable {
     }
 
     var width: CGFloat {
-        if paused { return 48 }
         let memWidth: CGFloat = showMemory ? 58 : 0
         let tempWidth: CGFloat = 48
         let fanWidth: CGFloat = fanRPM != nil ? 56 : 0
         return memWidth + tempWidth + fanWidth + (showPowerWatts ? Self.powerWidth : 0)
     }
 
-    init(system: SystemReading?, temperatures: Temperatures, paused: Bool, compact: Bool, fanOverride: String? = nil) {
-        self.init(system: system, temperatures: temperatures, paused: paused,
+    init(system: SystemReading?, temperatures: Temperatures, compact: Bool, fanOverride: String? = nil) {
+        self.init(system: system, temperatures: temperatures,
                   showMemory: !compact, fanRPM: nil, fanOverride: fanOverride)
     }
 
     var description: String {
-        if paused { return "糯米监视器 · 已暂停" }
         var parts = ["糯米监视器"]
         if showMemory {
             parts.append("内存 \(memoryText)")
@@ -141,11 +135,6 @@ struct StatusBadge: Equatable {
             func drawDivider(at x: CGFloat) {
                 NSColor.black.withAlphaComponent(0.22).setFill()
                 NSBezierPath(roundedRect: NSRect(x: x, y: 4.5, width: 1, height: 12), xRadius: 0.5, yRadius: 0.5).fill()
-            }
-
-            if paused {
-                draw("已暂停", center: width / 2, size: 12, weight: .medium)
-                return true
             }
 
             var cursor: CGFloat = 0

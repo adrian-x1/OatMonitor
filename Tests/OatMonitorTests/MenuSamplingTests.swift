@@ -28,7 +28,7 @@ final class MenuSamplingTests: XCTestCase {
     }
 
     @MainActor
-    func testPowerDetailsSuspendScansAndClearOnPauseOrClose() {
+    func testPowerDetailsSuspendScansAndClearOnSleepOrClose() {
         let model = Monitor()
         model.start()
         defer { model.stop() }
@@ -39,10 +39,10 @@ final class MenuSamplingTests: XCTestCase {
         model.panelVisibilityChanged(false)
         XCTAssertFalse(model.scansProcesses)
         XCTAssertEqual(model.power.demand, .detail)
-        model.togglePause()
+        model.stop()
         XCTAssertEqual(model.power.demand, .off)
         XCTAssertNil(model.power.flow)
-        model.togglePause()
+        model.start()
         XCTAssertEqual(model.power.demand, .detail)
         model.powerPanelChanged(false)
         XCTAssertTrue(model.scansProcesses)
@@ -57,23 +57,21 @@ final class MenuSamplingTests: XCTestCase {
 
     @MainActor
     func testStatusBadgeSkipsFractionalChangesAndHandlesMissingData() {
-        let initial = StatusBadge(system: nil, temperatures: .empty, paused: false, compact: false)
+        let initial = StatusBadge(system: nil, temperatures: .empty, compact: false)
         XCTAssertTrue(initial.description.contains("温度 —"))
         XCTAssertFalse(initial.description.contains("CPU"))
         XCTAssertFalse(initial.description.contains("GPU"))
-        let a = StatusBadge(system: nil, temperatures: .init(cpu: 52.05, gpu: 50.25), paused: false, compact: true)
-        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.3, gpu: 43.1), paused: false, compact: true)
+        let a = StatusBadge(system: nil, temperatures: .init(cpu: 52.05, gpu: 50.25), compact: true)
+        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.3, gpu: 43.1), compact: true)
         XCTAssertEqual(a, b)
         XCTAssertTrue(a.image().isTemplate)
         XCTAssertLessThan(a.image().size.width, initial.image().size.width)
-        let paused = StatusBadge(system: nil, temperatures: .empty, paused: true, compact: true)
-        XCTAssertTrue(paused.description.contains("已暂停"))
     }
 
     @MainActor
     func testSingleTemperatureUsesHotterValidZoneAndKeepsWidth() {
         func badge(_ cpu: Double?, _ gpu: Double?) -> StatusBadge {
-            StatusBadge(system: nil, temperatures: .init(cpu: cpu, gpu: gpu), paused: false, compact: false)
+            StatusBadge(system: nil, temperatures: .init(cpu: cpu, gpu: gpu), compact: false)
         }
         XCTAssertEqual(badge(68, 72.8).temperature, "73°C")
         XCTAssertEqual(badge(68, 61).temperature, "68°C")
@@ -110,14 +108,14 @@ final class MenuSamplingTests: XCTestCase {
     }
 
     @MainActor
-    func testTemperatureKeepsUpdatingWithPanelClosedAndPausesOnDemand() async throws {
+    func testTemperatureKeepsUpdatingWithPanelClosedAndStopsOnSleep() async throws {
         let model = Monitor()
         model.start()
         defer { model.stop() }
         try await Task.sleep(for: .milliseconds(1300))
         XCTAssertGreaterThanOrEqual(model.thermal.history.count, 2)
         XCTAssertNil(model.report)
-        model.togglePause()
+        model.stop()
         let count = model.thermal.history.count
         model.panelVisibilityChanged(true)
         try await Task.sleep(for: .milliseconds(1100))
@@ -126,7 +124,7 @@ final class MenuSamplingTests: XCTestCase {
     }
 
     @MainActor
-    func testDisplayReportRetainsRecentCacheAcrossQuickReopenAndClearsOnPause() async throws {
+    func testDisplayReportRetainsRecentCacheAcrossQuickReopenAndClearsOnSleep() async throws {
         let model = Monitor()
         model.start()
         defer { model.stop() }
@@ -141,8 +139,8 @@ final class MenuSamplingTests: XCTestCase {
         XCTAssertTrue(model.targets.isEmpty)
         XCTAssertNotNil(model.displayReport)
 
-        // 手动暂停必须清空 displayReport，不把旧数据当成当前状态
-        model.togglePause()
+        // 屏幕休眠必须清空 displayReport，不把旧数据当成当前状态
+        model.stop()
         XCTAssertNil(model.displayReport)
     }
 
@@ -174,12 +172,12 @@ final class MenuSamplingTests: XCTestCase {
     @MainActor
     func testStatusBadgeDynamicallyExpandsForActiveFanRPMAndRoundsForStability() {
         let temps = Temperatures(cpu: 62, gpu: 58)
-        let tempOnly = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: nil)
-        let memAndTemp = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: nil)
-        let idleFan = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 0)
-        let spinningTempOnly = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: 2418)
-        let spinningA = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 3512)
-        let spinningB = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 3521)
+        let tempOnly = StatusBadge(system: nil, temperatures: temps, showMemory: false, fanRPM: nil)
+        let memAndTemp = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: nil)
+        let idleFan = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: 0)
+        let spinningTempOnly = StatusBadge(system: nil, temperatures: temps, showMemory: false, fanRPM: 2418)
+        let spinningA = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: 3512)
+        let spinningB = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: 3521)
 
         // 0 RPM 视作未转，与 nil 完全等价、不占额外宽度
         XCTAssertEqual(idleFan, memAndTemp)

@@ -17,6 +17,9 @@ final class StatusRefreshTests: XCTestCase {
             app.windowsMenu = windowsMenu
         }
 
+        let windowCommands = try XCTUnwrap(app.windowsMenu).items
+        XCTAssertFalse(windowCommands.contains { $0.keyEquivalent.lowercased() == "p" })
+
         // Drive the public sampling callback synchronously, without a real timer or fan session.
         let button = try XCTUnwrap(host.item?.button)
         let initialChildren = button.subviews.map(ObjectIdentifier.init)
@@ -29,9 +32,5 @@ final class StatusRefreshTests: XCTestCase {
             XCTAssertNil(host.panel)
             XCTAssertNil(host.model.report)
         }
-        host.model.togglePause()
-        XCTAssertTrue(button.accessibilityLabel()?.contains("已暂停") == true)
-        host.model.togglePause()
-        XCTAssertTrue(button.accessibilityLabel()?.contains("49°C") == true)
     }
 }

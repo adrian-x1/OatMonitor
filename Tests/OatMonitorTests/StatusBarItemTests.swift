@@ -6,19 +6,16 @@ final class StatusBarItemTests: XCTestCase {
     @MainActor
     func testStatusBadgeWidthAndTemperatureValueAcrossAllModes() {
         let temps = Temperatures(cpu: 68.4, gpu: 72.8)
-        let paused = StatusBadge(system: nil, temperatures: temps, paused: true, showMemory: true, fanRPM: 3200)
-        let tempOnly = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: nil)
-        let memAndTemp = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: nil)
-        let tempAndFan = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: false, fanRPM: 2418)
-        let allThree = StatusBadge(system: nil, temperatures: temps, paused: false, showMemory: true, fanRPM: 3512)
+        let tempOnly = StatusBadge(system: nil, temperatures: temps, showMemory: false, fanRPM: nil)
+        let memAndTemp = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: nil)
+        let tempAndFan = StatusBadge(system: nil, temperatures: temps, showMemory: false, fanRPM: 2418)
+        let allThree = StatusBadge(system: nil, temperatures: temps, showMemory: true, fanRPM: 3512)
 
-        XCTAssertEqual(paused.width, 48)
         XCTAssertEqual(tempOnly.width, 48)
         XCTAssertEqual(memAndTemp.width, 106)
         XCTAssertEqual(tempAndFan.width, 104)
         XCTAssertEqual(allThree.width, 162)
 
-        XCTAssertEqual(paused.width, paused.image().size.width)
         XCTAssertEqual(tempOnly.width, tempOnly.image().size.width)
         XCTAssertEqual(memAndTemp.width, memAndTemp.image().size.width)
         XCTAssertEqual(tempAndFan.width, tempAndFan.image().size.width)
@@ -28,12 +25,12 @@ final class StatusBarItemTests: XCTestCase {
         XCTAssertEqual(memAndTemp.temperature, "73°C")
         XCTAssertEqual(allThree.temperatureValue ?? -1, 72.8, accuracy: 0.001)
 
-        let missing = StatusBadge(system: nil, temperatures: .init(cpu: .nan, gpu: .infinity), paused: false, showMemory: false)
+        let missing = StatusBadge(system: nil, temperatures: .init(cpu: .nan, gpu: .infinity), showMemory: false)
         XCTAssertNil(missing.temperatureValue)
         XCTAssertEqual(missing.temperature, "—")
 
-        let a = StatusBadge(system: nil, temperatures: .init(cpu: 52.05, gpu: 50.0), paused: false, showMemory: false)
-        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.45, gpu: 49.0), paused: false, showMemory: false)
+        let a = StatusBadge(system: nil, temperatures: .init(cpu: 52.05, gpu: 50.0), showMemory: false)
+        let b = StatusBadge(system: nil, temperatures: .init(cpu: 52.45, gpu: 49.0), showMemory: false)
         XCTAssertEqual(a, b, "Fractional temperature changes that round to the same °C must remain equal")
         XCTAssertNotEqual(a.temperatureValue, b.temperatureValue)
     }
@@ -50,7 +47,7 @@ final class StatusBarItemTests: XCTestCase {
         XCTAssertEqual(StatusBarPreferences.load(from: defaults), options)
 
         func badge(_ watts: Double?, enabled: Bool = true) -> StatusBadge {
-            StatusBadge(system: nil, temperatures: .empty, paused: false,
+            StatusBadge(system: nil, temperatures: .empty,
                         showPowerWatts: enabled, powerWatts: watts)
         }
         let off = badge(25, enabled: false)
@@ -168,45 +165,41 @@ final class StatusBarItemTests: XCTestCase {
     }
 
     @MainActor
-    func testStatusBarModelAccumulatesSpinOnlyWhileActiveAndUnpaused() {
-        let initial = StatusBadge(system: nil, temperatures: .init(cpu: 50, gpu: 48), paused: false, showMemory: true, fanRPM: nil)
+    func testStatusBarModelAccumulatesSpinOnlyWhileActive() {
+        let initial = StatusBadge(system: nil, temperatures: .init(cpu: 50, gpu: 48), showMemory: true, fanRPM: nil)
         let barModel = StatusBarModel(badge: initial)
         XCTAssertEqual(barModel.fanSpinAngle, 0)
 
-        let idle = StatusBadge(system: nil, temperatures: .init(cpu: 52, gpu: 48), paused: false, showMemory: true, fanRPM: 0)
+        let idle = StatusBadge(system: nil, temperatures: .init(cpu: 52, gpu: 48), showMemory: true, fanRPM: 0)
         XCTAssertEqual(barModel.update(badge: idle, maxFanRPM: 6000), 0)
         XCTAssertEqual(barModel.fanSpinAngle, 0)
 
-        let spin1 = StatusBadge(system: nil, temperatures: .init(cpu: 68, gpu: 60), paused: false, showMemory: true, fanRPM: 2400)
+        let spin1 = StatusBadge(system: nil, temperatures: .init(cpu: 68, gpu: 60), showMemory: true, fanRPM: 2400)
         let delta1 = barModel.update(badge: spin1, maxFanRPM: 6000)
         XCTAssertGreaterThan(delta1, 0)
         let angle1 = barModel.fanSpinAngle
         XCTAssertEqual(angle1, delta1, accuracy: 0.001)
 
-        let spin2 = StatusBadge(system: nil, temperatures: .init(cpu: 72, gpu: 65), paused: false, showMemory: true, fanRPM: 4800)
+        let spin2 = StatusBadge(system: nil, temperatures: .init(cpu: 72, gpu: 65), showMemory: true, fanRPM: 4800)
         let delta2 = barModel.update(badge: spin2, maxFanRPM: 6000)
         XCTAssertGreaterThan(delta2, delta1, "Faster fan RPM should advance angle by a larger step")
         let angle2 = barModel.fanSpinAngle
 
-        let paused = StatusBadge(system: nil, temperatures: .init(cpu: 72, gpu: 65), paused: true, showMemory: true, fanRPM: 4800)
-        XCTAssertEqual(barModel.update(badge: paused, maxFanRPM: 6000), 0)
-        XCTAssertEqual(barModel.fanSpinAngle, angle2)
-
-        let stopped = StatusBadge(system: nil, temperatures: .init(cpu: 45, gpu: 42), paused: false, showMemory: true, fanRPM: nil)
+        let stopped = StatusBadge(system: nil, temperatures: .init(cpu: 45, gpu: 42), showMemory: true, fanRPM: nil)
         XCTAssertEqual(barModel.update(badge: stopped, maxFanRPM: 6000), 0)
         XCTAssertEqual(barModel.fanSpinAngle, angle2)
     }
 
     @MainActor
     func testStatusBarContentViewSupportsVibrancyPassesThroughHitsAndReusesAtlas() {
-        let initial = StatusBadge(system: nil, temperatures: .init(cpu: 46, gpu: 44), paused: false, showMemory: true, fanRPM: 2505)
+        let initial = StatusBadge(system: nil, temperatures: .init(cpu: 46, gpu: 44), showMemory: true, fanRPM: 2505)
         let model = StatusBarModel(badge: initial)
         let view = StatusBarContentView(model: model)
         XCTAssertTrue(view.allowsVibrancy)
         XCTAssertNil(view.hitTest(NSPoint(x: 10, y: 10)))
 
         let initialKey = view.currentAtlasKey
-        let next = StatusBadge(system: nil, temperatures: .init(cpu: 47, gpu: 45), paused: false, showMemory: true, fanRPM: 2512)
+        let next = StatusBadge(system: nil, temperatures: .init(cpu: 47, gpu: 45), showMemory: true, fanRPM: 2512)
         view.update(badge: next, maxFanRPM: 6000, animated: true)
         XCTAssertEqual(view.currentAtlasKey, initialKey, "Value updates must reuse the pre-rasterized atlas")
 
