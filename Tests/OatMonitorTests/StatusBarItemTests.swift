@@ -64,7 +64,9 @@ final class StatusBarItemTests: XCTestCase {
 
         let model = StatusBarModel(badge: off)
         let view = StatusBarContentView(model: model)
-        let root = try XCTUnwrap(view.layer)
+        let template = try XCTUnwrap(view.subviews.first as? NSImageView)
+        XCTAssertEqual(template.image?.isTemplate, true)
+        let root = try XCTUnwrap(template.layer?.mask)
         func tree(_ layer: CALayer) -> [CALayer] {
             [layer] + (layer.sublayers ?? []).flatMap(tree)
         }
@@ -75,7 +77,12 @@ final class StatusBarItemTests: XCTestCase {
             let next = badge(value)
             XCTAssertEqual(next.width, badge(25).width)
             XCTAssertEqual(next.image().size.width, next.width)
+            view.setFrameSize(NSSize(width: next.width, height: 30))
+            view.layoutSubtreeIfNeeded()
             view.update(badge: next, animated: false)
+            XCTAssertEqual(template.frame, view.bounds)
+            XCTAssertEqual(root.frame, template.bounds)
+            XCTAssertTrue(root === template.layer?.mask)
             XCTAssertEqual(view.currentAtlasKey, atlas)
             XCTAssertEqual(tree(root).map(ObjectIdentifier.init), layers.map(ObjectIdentifier.init))
         }

@@ -172,7 +172,9 @@ final class StatusBarGlyphAtlas {
     }
 
     init(appearance: NSAppearance, scale rawScale: CGFloat) {
-        let (key, ink) = Self.resolveAppearance(for: appearance, scale: rawScale)
+        let (key, label) = Self.resolveAppearance(for: appearance, scale: rawScale)
+        // AppKit applies the template's opacity once. Keep full coverage for solid glyphs.
+        let ink = label.withAlphaComponent(1)
         self.key = key
         self.scale = key.scale
         self.inkColor = ink.cgColor
@@ -535,6 +537,8 @@ final class StatusBarContentView: NSView {
     private let model: StatusBarModel
     private var atlas: StatusBarGlyphAtlas
 
+    private let templateView = NSImageView()
+    private let glyphMask = CALayer()
     private let memoryContainer = CALayer()
     private let memoryTrackLayer = CAShapeLayer()
     private let memoryArcLayer = CAShapeLayer()
@@ -623,8 +627,25 @@ final class StatusBarContentView: NSView {
     }
 
     private func setupLayers() {
-        guard let root = layer else { return }
-        root.masksToBounds = false
+        // The same status item is composited on each screen. A native template
+        // supplies per-display menu bar contrast, while the existing animated
+        // layers define only its alpha mask. No focus observation is needed.
+        let template = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
+            NSColor.black.setFill()
+            rect.fill()
+            return true
+        }
+        template.isTemplate = true
+        templateView.image = template
+        templateView.imageScaling = .scaleAxesIndependently
+        templateView.setAccessibilityElement(false)
+        templateView.frame = bounds
+        templateView.autoresizingMask = [.width, .height]
+        templateView.wantsLayer = true
+        addSubview(templateView)
+        glyphMask.frame = templateView.bounds
+        templateView.layer?.mask = glyphMask
+        let root = glyphMask
 
         // Memory segment (58 × 21)
         memoryContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
@@ -736,6 +757,7 @@ final class StatusBarContentView: NSView {
 
         let scale = atlas.scale
         layer?.contentsScale = scale
+        glyphMask.contentsScale = scale
 
         memoryTrackLayer.strokeColor = atlas.trackColor
         memoryTrackLayer.contentsScale = scale
@@ -775,6 +797,7 @@ final class StatusBarContentView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        glyphMask.frame = templateView.bounds
         memoryContainer.position = CGPoint(x: 0, y: midY)
 
         let oldTempX = (tempContainer.presentation()?.position.x) ?? tempContainer.position.x
