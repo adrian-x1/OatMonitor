@@ -59,4 +59,36 @@ final class PowerModeTests: XCTestCase {
         XCTAssertNil(apply(0, "lowpowermode 1", "lowpowermode 0"))
         XCTAssertEqual(calls, [["-g"], ["-a", "lowpowermode", "0"], ["-g"]])
     }
+
+    func testRunExecutableSucceedsOnEmptyStdout() {
+        let output = PowerModeCommand.runExecutable(
+            URL(fileURLWithPath: "/usr/bin/true"),
+            arguments: [],
+            deadline: .now() + 2
+        )
+        XCTAssertEqual(output, "")
+
+        let failed = PowerModeCommand.runExecutable(
+            URL(fileURLWithPath: "/usr/bin/false"),
+            arguments: [],
+            deadline: .now() + 2
+        )
+        XCTAssertNil(failed)
+    }
+
+    func testApplyRetriesConfirmationReadbackBeforeFailing() {
+        var reads = 0
+        var delays = 0
+        let result = PowerModeCommand.apply(1, confirmAttempts: 3, retryDelay: { delays += 1 }) { arguments in
+            if arguments == ["-g"] {
+                reads += 1
+                // 1st read: initial state; 2nd read: powerd lag; 3rd read: updated state
+                return reads < 3 ? "powermode 0" : "powermode 1"
+            }
+            return ""
+        }
+        XCTAssertNil(result)
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(delays, 1)
+    }
 }

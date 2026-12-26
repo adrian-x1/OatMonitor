@@ -184,19 +184,49 @@ struct IconButton: View {
     let action: () -> Void
     @State private var hover = false
     @State private var taps = 0
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var dark: Bool { scheme == .dark }
+    private var solid: Bool { reduceTransparency || contrast == .increased }
+
+    private var fill: Color {
+        if selected {
+            return solid ? Color(0xFFE0E4, 0x113E59)
+                         : Palette.rose.opacity(dark ? (hover ? 0.28 : 0.20) : (hover ? 0.22 : 0.16))
+        }
+        if solid { return Color(0xF0E4D5, 0x1A304E) }
+        return dark ? Color.white.opacity(0.14) : Color(0x8C5E44).opacity(0.12)
+    }
+
+    private var stroke: Color {
+        if solid { return .clear }
+        if selected {
+            return Palette.rose.opacity(dark ? (hover ? 0.44 : 0.30) : (hover ? 0.34 : 0.24))
+        }
+        return dark ? Color.white.opacity(0.16) : Color.white.opacity(0.45)
+    }
+
     var body: some View {
+        let active = selected || hover
+        let hoverAnimation: Animation? = reduceMotion ? nil : (hover ? nil : .easeOut(duration: 0.10))
         Button {
             taps += 1
             action()
         } label: {
             Image(systemName: symbol)
                 .font(.soft(size, .semibold))
-                .foregroundStyle(selected ? Palette.cherry : Palette.muted)
+                .foregroundStyle(selected ? Palette.cherry : (hover ? Palette.ink : Palette.muted))
                 .symbolEffect(.bounce, value: reduceMotion ? 0 : taps)
                 .frame(width: 30, height: 30)
-                .background(selected ? Color(0xFFE0E4, 0x113E59) : (hover ? Color(0xF0E4D5, 0x1A304E) : .clear), in: Circle())
+                .background {
+                    Circle()
+                        .fill(fill)
+                        .overlay { Circle().strokeBorder(stroke, lineWidth: selected ? 0.75 : 0.6) }
+                        .opacity(active ? 1 : 0)
+                }
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Circle()
@@ -207,10 +237,11 @@ struct IconButton: View {
                     }
                 }
                 .contentShape(Circle())
-                .animation(reduceMotion ? nil : Motion.micro, value: hover)
+                .animation(hoverAnimation, value: hover)
                 .animation(reduceMotion ? nil : Motion.micro, value: selected)
         }
         .buttonStyle(PressScaleStyle(scale: 0.91))
+        .contentShape(Circle())
         .onHover { hover = $0 }
         .help(label)
         .accessibilityLabel(label)

@@ -40,7 +40,7 @@ struct MenuPanel: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             } else {
                 VStack(spacing: 10) {
-                    header.frame(height: 28)
+                    header.frame(height: 30)
                     if showsFans {
                         FanView(fans: model.fans, thermal: model.thermal)
                             .transition(reduceMotion ? .opacity : .move(edge: .trailing))

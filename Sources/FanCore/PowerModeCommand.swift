@@ -64,10 +64,13 @@ public enum PowerModeCommand {
 
     public static func set(_ mode: Int32) -> String? {
         let deadline = DispatchTime.now() + 3
-        return apply(mode) { run($0, deadline: deadline) }
+        return apply(mode, confirmAttempts: 6, retryDelay: { Thread.sleep(forTimeInterval: 0.08) }) {
+            run($0, deadline: deadline)
+        }
     }
 
-    static func apply(_ mode: Int32, execute: ([String]) -> String?) -> String? {
+    static func apply(_ mode: Int32, confirmAttempts: Int = 1, retryDelay: () -> Void = {},
+                      execute: ([String]) -> String?) -> String? {
         guard (0...2).contains(mode) else { return "无效的电源模式" }
         guard let text = execute(["-g"]), let settings = Settings(text),
               let commands = settings.commands(for: mode) else { return "当前设备不支持此电源模式" }
@@ -81,25 +84,47 @@ public enum PowerModeCommand {
         for arguments in commands {
             guard execute(arguments) != nil else { return "切换电源模式失败或超时" }
         }
-        guard let updated = execute(["-g"]), parse(updated) == mode else { return "未能确认电源模式已切换" }
-        return nil
+        let attempts = max(1, confirmAttempts)
+        for attempt in 0..<attempts {
+            if let updated = execute(["-g"]), parse(updated) == mode { return nil }
+            if attempt + 1 < attempts { retryDelay() }
+        }
+        return "未能确认电源模式已切换"
     }
 
     private static func run(_ arguments: [String], deadline: DispatchTime) -> String? {
+        runExecutable(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: arguments, deadline: deadline)
+    }
+
+    static func runExecutable(_ executableURL: URL, arguments: [String], deadline: DispatchTime) -> String? {
         guard DispatchTime.now() < deadline else { return nil }
         let process = Process(), output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        let readHandle = output.fileHandleForReading
+        let writeHandle = output.fileHandleForWriting
+        defer { try? readHandle.close() }
+        process.executableURL = executableURL
         process.arguments = arguments
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
-        do { try process.run() } catch { return nil }
+        do {
+            try process.run()
+            try? writeHandle.close()
+        } catch {
+            try? writeHandle.close()
+            return nil
+        }
         guard done.wait(timeout: deadline) == .success else {
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             return nil
         }
-        guard process.terminationStatus == 0, let data = try? output.fileHandleForReading.readToEnd() else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        guard process.terminationStatus == 0 else { return nil }
+        do {
+            let data = try readHandle.readToEnd() ?? Data()
+            return String(decoding: data, as: UTF8.self)
+        } catch {
+            return nil
+        }
     }
 }
