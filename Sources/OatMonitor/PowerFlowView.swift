@@ -50,7 +50,7 @@ struct PowerFlowView: View {
     let interface: String?
 
     // Scale cards, ribbons and mask together, keeping the chart within the available width.
-    private let scale: CGFloat = 1.22
+    private let scale: CGFloat = 1.10
     private let gap: CGFloat = 6
     private let connectionOverlap: CGFloat = 6
 
