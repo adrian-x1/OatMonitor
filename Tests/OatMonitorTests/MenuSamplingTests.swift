@@ -3,6 +3,59 @@ import XCTest
 
 final class MenuSamplingTests: XCTestCase {
     @MainActor
+    func testBackgroundPowerIsOptInAndReadsOnlyPSTR() async throws {
+        let model = Monitor()
+        let sampled = expectation(description: "single-key power read")
+        sampled.assertForOverFulfill = true
+        model.readPowerKeys = { keys in
+            XCTAssertEqual(keys, ["PSTR"])
+            sampled.fulfill()
+            return ["PSTR": 25.37]
+        }
+        model.start()
+        defer { model.stop() }
+        for _ in 0..<50 where model.system == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(model.system)
+        XCTAssertNil(model.statusWatts)
+        XCTAssertEqual(model.power.demand, .off)
+        model.showPowerWatts = true
+        await fulfillment(of: [sampled], timeout: 3)
+        for _ in 0..<50 where model.statusWatts == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.statusWatts, 25.37)
+        XCTAssertEqual(model.power.demand, .off)
+        model.showPowerWatts = false
+        XCTAssertNil(model.statusWatts)
+    }
+
+    @MainActor
+    func testPowerDetailsSuspendScansAndClearOnPauseOrClose() {
+        let model = Monitor()
+        model.start()
+        defer { model.stop() }
+        model.visibilityChanged(true)
+        model.panelVisibilityChanged(true)
+        XCTAssertEqual(model.power.demand, .overview)
+        model.powerPanelChanged(true)
+        model.panelVisibilityChanged(false)
+        XCTAssertFalse(model.scansProcesses)
+        XCTAssertEqual(model.power.demand, .detail)
+        model.togglePause()
+        XCTAssertEqual(model.power.demand, .off)
+        XCTAssertNil(model.power.flow)
+        model.togglePause()
+        XCTAssertEqual(model.power.demand, .detail)
+        model.powerPanelChanged(false)
+        XCTAssertTrue(model.scansProcesses)
+        model.powerPopoverChanged(true)
+        XCTAssertFalse(model.scansProcesses)
+        XCTAssertEqual(model.power.demand, .detail)
+        model.visibilityChanged(false)
+        XCTAssertEqual(model.power.demand, .off)
+        XCTAssertNil(model.power.sample)
+        model.powerPopoverChanged(false)
+    }
+
+    @MainActor
     func testStatusBadgeSkipsFractionalChangesAndHandlesMissingData() {
         let initial = StatusBadge(system: nil, temperatures: .empty, paused: false, compact: false)
         XCTAssertTrue(initial.description.contains("温度 —"))
@@ -103,6 +156,7 @@ final class MenuSamplingTests: XCTestCase {
         let fresh = StatusBarPreferences.load(from: defaults)
         XCTAssertTrue(fresh.showMemory)
         XCTAssertTrue(fresh.showFanRPM)
+        XCTAssertFalse(fresh.showPowerWatts)
 
         // 仅设置旧键 compactStatus = true 时，无缝迁移为 showMemory = false
         defaults.set(true, forKey: StatusBarPreferences.legacyCompactKey)
@@ -111,7 +165,7 @@ final class MenuSamplingTests: XCTestCase {
         XCTAssertTrue(migrated.showFanRPM)
 
         // 保存自定义组合并重新读取
-        let custom = StatusBarPreferences(showMemory: true, showFanRPM: false)
+        let custom = StatusBarPreferences(showMemory: true, showFanRPM: false, showPowerWatts: true)
         custom.save(to: defaults)
         XCTAssertEqual(StatusBarPreferences.load(from: defaults), custom)
         XCTAssertFalse(defaults.bool(forKey: StatusBarPreferences.legacyCompactKey))

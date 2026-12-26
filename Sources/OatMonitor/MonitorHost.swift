@@ -36,6 +36,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
+        model.showPowerWatts = statusPrefs.showPowerWatts
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item = status
         status.autosaveName = "NuomiMonitor"
@@ -150,7 +151,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let fanRPM = statusPrefs.showFanRPM ? model.fans.activeMaxRPM : nil
         return StatusBadge(system: model.system, temperatures: model.thermal.current,
                            paused: model.paused, showMemory: statusPrefs.showMemory,
-                           fanRPM: fanRPM, fanOverride: fanOverride)
+                           fanRPM: fanRPM, fanOverride: fanOverride,
+                           showPowerWatts: statusPrefs.showPowerWatts, powerWatts: model.statusWatts)
     }
 
     private func updateStatus() {
@@ -355,6 +357,13 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateStatus()
     }
 
+    @objc private func toggleStatusPower() {
+        statusPrefs.showPowerWatts.toggle()
+        statusPrefs.save()
+        model.showPowerWatts = statusPrefs.showPowerWatts
+        updateStatus()
+    }
+
     @objc private func toggleStatusFanRPM() {
         statusPrefs.showFanRPM.toggle()
         statusPrefs.save()
@@ -435,6 +444,9 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let fanItem = statusSubmenu.addItem(withTitle: "运转时显示风扇转速", action: #selector(toggleStatusFanRPM), keyEquivalent: "")
         fanItem.state = statusPrefs.showFanRPM ? .on : .off
         fanItem.target = self
+        let powerItem = statusSubmenu.addItem(withTitle: "整机功耗（W）", action: #selector(toggleStatusPower), keyEquivalent: "")
+        powerItem.state = statusPrefs.showPowerWatts ? .on : .off
+        powerItem.target = self
         statusBarRoot.submenu = statusSubmenu
 
         let thermalItem = menu.addItem(withTitle: "高温提醒（≥80°C）", action: #selector(toggleThermalAlert), keyEquivalent: "")

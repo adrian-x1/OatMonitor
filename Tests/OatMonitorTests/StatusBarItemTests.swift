@@ -38,6 +38,59 @@ final class StatusBarItemTests: XCTestCase {
         XCTAssertNotEqual(a.temperatureValue, b.temperatureValue)
     }
 
+    @MainActor
+    func testWattsRoundOnceAndReuseLayerTree() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var options = StatusBarPreferences.load(from: defaults)
+        XCTAssertFalse(options.showPowerWatts)
+        options.showPowerWatts = true
+        options.save(to: defaults)
+        XCTAssertEqual(StatusBarPreferences.load(from: defaults), options)
+
+        func badge(_ watts: Double?, enabled: Bool = true) -> StatusBadge {
+            StatusBadge(system: nil, temperatures: .empty, paused: false,
+                        showPowerWatts: enabled, powerWatts: watts)
+        }
+        let off = badge(25, enabled: false)
+        XCTAssertEqual(off, badge(nil, enabled: false))
+        XCTAssertEqual(off.width, 106)
+        XCTAssertEqual(badge(25.49), badge(24.5))
+        XCTAssertNotEqual(badge(25.49), badge(25.5))
+        XCTAssertEqual(badge(25.5).powerWatts, 26)
+        XCTAssertTrue(badge(25.5).description.contains("整机功耗 26 W"))
+        XCTAssertGreaterThan(badge(nil).width, off.width)
+        for invalid: Double in [0, -1, .nan, .infinity, 1001] {
+            XCTAssertEqual(badge(invalid), badge(nil))
+        }
+
+        let model = StatusBarModel(badge: off)
+        let view = StatusBarContentView(model: model)
+        let root = try XCTUnwrap(view.layer)
+        func tree(_ layer: CALayer) -> [CALayer] {
+            [layer] + (layer.sublayers ?? []).flatMap(tree)
+        }
+        let layers = tree(root)
+        let atlas = view.currentAtlasKey
+        let digits = try XCTUnwrap(layers.first { $0.name == "powerDigits" } as? RollingDigitsLayer)
+        for value: Double? in [nil, 1, 25, 100, 1000, 25] {
+            let next = badge(value)
+            XCTAssertEqual(next.width, badge(25).width)
+            XCTAssertEqual(next.image().size.width, next.width)
+            view.update(badge: next, animated: false)
+            XCTAssertEqual(view.currentAtlasKey, atlas)
+            XCTAssertEqual(tree(root).map(ObjectIdentifier.init), layers.map(ObjectIdentifier.init))
+        }
+        view.update(badge: badge(26), animated: true)
+        let cells = (digits.sublayers ?? []).filter { $0.masksToBounds && !$0.isHidden }
+        XCTAssertEqual(cells.count, 2)
+        let ones = try XCTUnwrap(cells.last?.sublayers?.first)
+        XCTAssertNotNil(ones.animation(forKey: "roll"))
+        view.update(badge: badge(26.1), animated: true)
+        XCTAssertNotNil(ones.animation(forKey: "roll"), "An unchanged whole watt must not restart the roll")
+    }
+
     func testFanSpinStepperBoundsAndMonotonicity() {
         XCTAssertEqual(FanSpinStepper.stepAngle(for: nil, maxRPM: 6000), 0)
         XCTAssertEqual(FanSpinStepper.stepAngle(for: 0, maxRPM: 6000), 0)

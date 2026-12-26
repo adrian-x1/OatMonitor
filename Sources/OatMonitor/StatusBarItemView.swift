@@ -146,12 +146,14 @@ final class StatusBarGlyphAtlas {
 
     let strips: [DigitStyle: StripTexture]
     let percentSprites: [DigitStyle: SpriteTexture]
+    let wattSprites: [DigitStyle: SpriteTexture]
     let celsiusSprites: [DigitStyle: SpriteTexture]
     let dashSprite: SpriteTexture
     let pausedSprite: SpriteTexture
     let warningSprite: SpriteTexture
     let unknownSprite: SpriteTexture
     let thermometerSprite: SpriteTexture
+    let boltSprite: SpriteTexture
     let fanSprite: SpriteTexture
 
     static func resolveAppearance(for appearance: NSAppearance, scale rawScale: CGFloat) -> (AppearanceKey, NSColor) {
@@ -180,16 +182,19 @@ final class StatusBarGlyphAtlas {
 
         var builtStrips: [DigitStyle: StripTexture] = [:]
         var builtPercent: [DigitStyle: SpriteTexture] = [:]
+        var builtWatts: [DigitStyle: SpriteTexture] = [:]
         var builtCelsius: [DigitStyle: SpriteTexture] = [:]
 
         for style in DigitStyle.allCases {
             let font = NSFont.monospacedDigitSystemFont(ofSize: style.pointSize, weight: .semibold)
             builtStrips[style] = Self.renderDigitStrip(font: font, ink: ink, scale: key.scale)
             builtPercent[style] = Self.renderText("%", font: font, ink: ink, scale: key.scale)
+            builtWatts[style] = Self.renderText("W", font: font, ink: ink, scale: key.scale)
             builtCelsius[style] = Self.renderText("°C", font: font, ink: ink, scale: key.scale)
         }
         self.strips = builtStrips
         self.percentSprites = builtPercent
+        self.wattSprites = builtWatts
         self.celsiusSprites = builtCelsius
 
         let regularFont = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
@@ -201,6 +206,7 @@ final class StatusBarGlyphAtlas {
         self.warningSprite = Self.renderText("!", font: badgeFont, ink: ink, scale: key.scale)
         self.unknownSprite = Self.renderText("?", font: badgeFont, ink: ink, scale: key.scale)
         self.thermometerSprite = Self.renderSymbol("thermometer.medium", pointSize: 13, weight: .medium, ink: ink, scale: key.scale)
+        self.boltSprite = Self.renderSymbol("bolt.fill", pointSize: 11.5, weight: .semibold, ink: ink, scale: key.scale)
         self.fanSprite = Self.renderSymbol("fanblades.fill", pointSize: 11.5, weight: .semibold, ink: ink, scale: key.scale)
     }
 
@@ -320,6 +326,7 @@ final class RollingDigitsLayer: CALayer {
         case none
         case percent
         case celsius
+        case watts
     }
 
     private final class DigitSlot {
@@ -470,23 +477,16 @@ final class RollingDigitsLayer: CALayer {
             slot.strip.contentsScale = atlas.scale
             slot.strip.bounds = CGRect(x: 0, y: 0, width: stripTex.digitWidth, height: stripTex.slotHeight * 10)
         }
+        let sprite: StatusBarGlyphAtlas.SpriteTexture?
         switch suffix {
-        case .none:
-            suffixLayer.contents = nil
-            suffixLayer.bounds = .zero
-        case .percent:
-            if let sprite = atlas.percentSprites[style] {
-                suffixLayer.contents = sprite.image
-                suffixLayer.contentsScale = atlas.scale
-                suffixLayer.bounds = CGRect(origin: .zero, size: sprite.size)
-            }
-        case .celsius:
-            if let sprite = atlas.celsiusSprites[style] {
-                suffixLayer.contents = sprite.image
-                suffixLayer.contentsScale = atlas.scale
-                suffixLayer.bounds = CGRect(origin: .zero, size: sprite.size)
-            }
+        case .none: sprite = nil
+        case .percent: sprite = atlas.percentSprites[style]
+        case .celsius: sprite = atlas.celsiusSprites[style]
+        case .watts: sprite = atlas.wattSprites[style]
         }
+        suffixLayer.contents = sprite?.image
+        suffixLayer.contentsScale = atlas.scale
+        suffixLayer.bounds = CGRect(origin: .zero, size: sprite?.size ?? .zero)
     }
 
     private func layoutSlots(for digits: [Int]?,
@@ -552,6 +552,13 @@ final class StatusBarContentView: NSView {
     private let thermometerLayer = CALayer()
     private let tempDigits = RollingDigitsLayer()
 
+    private let powerContainer = CALayer()
+    private let powerDivider = CALayer()
+    private let boltLayer = CALayer()
+    private let powerDigits = RollingDigitsLayer()
+    private var lastShownPower = false
+    private var lastWatts: Int?
+
     private let fanContainer = CALayer()
     private let fanDivider = CALayer()
     private let fanIconLayer = CALayer()
@@ -608,6 +615,7 @@ final class StatusBarContentView: NSView {
 
     func update(badge: StatusBadge, maxFanRPM: Int? = nil, animated: Bool) {
         refreshAtlasIfNeeded()
+        guard badge != model.badge else { return }
         let delta = model.update(badge: badge, maxFanRPM: maxFanRPM)
         applyBadge(badge, spinDeltaDegrees: delta, animated: animated)
     }
@@ -680,6 +688,21 @@ final class StatusBarContentView: NSView {
         tempDigits.position = CGPoint(x: 31, y: 10.5)
         tempContainer.addSublayer(tempDigits)
 
+        // The optional power segment always reserves space for its largest value.
+        powerContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
+        powerContainer.bounds = CGRect(x: 0, y: 0, width: StatusBadge.powerWidth, height: 21)
+        activeContainer.addSublayer(powerContainer)
+        powerDivider.bounds = CGRect(x: 0, y: 0, width: 1, height: 12)
+        powerDivider.cornerRadius = 0.5
+        powerDivider.position = CGPoint(x: 1, y: 10.5)
+        powerContainer.addSublayer(powerDivider)
+        boltLayer.position = CGPoint(x: 10, y: 10.5)
+        powerContainer.addSublayer(boltLayer)
+        powerDigits.name = "powerDigits"
+        powerDigits.bounds = CGRect(x: 0, y: 0, width: 44, height: 21)
+        powerDigits.position = CGPoint(x: 37, y: 10.5)
+        powerContainer.addSublayer(powerDigits)
+
         // Fan segment (56 × 21)
         fanContainer.anchorPoint = CGPoint(x: 0, y: 0.5)
         fanContainer.bounds = CGRect(x: 0, y: 0, width: 56, height: 21)
@@ -741,6 +764,11 @@ final class StatusBarContentView: NSView {
         thermometerLayer.contentsScale = scale
         thermometerLayer.bounds = CGRect(origin: .zero, size: atlas.thermometerSprite.size)
 
+        powerDivider.backgroundColor = atlas.dividerColor
+        boltLayer.contents = atlas.boltSprite.image
+        boltLayer.contentsScale = scale
+        boltLayer.bounds = CGRect(origin: .zero, size: atlas.boltSprite.size)
+
         fanDivider.backgroundColor = atlas.dividerColor
         fanIconLayer.contents = atlas.fanSprite.image
         fanIconLayer.contentsScale = scale
@@ -751,13 +779,15 @@ final class StatusBarContentView: NSView {
 
         memoryDigits.applyAtlas(atlas)
         tempDigits.applyAtlas(atlas)
+        powerDigits.applyAtlas(atlas)
         fanDigits.applyAtlas(atlas)
     }
 
     private func layoutStaticGeometry(for badge: StatusBadge, animated: Bool) {
         let midY = (bounds.height > 0 ? bounds.height : 21) / 2
         let tempX: CGFloat = badge.showMemory ? 58 : 0
-        let fanX: CGFloat = tempX + 48
+        let powerX = tempX + 48
+        let fanX = powerX + (badge.showPowerWatts ? StatusBadge.powerWidth : 0)
         let dotPos = CGPoint(x: badge.width - 2.9, y: midY + 6.6)
 
         CATransaction.begin()
@@ -780,6 +810,7 @@ final class StatusBarContentView: NSView {
             tempContainer.removeAnimation(forKey: "slide")
         }
 
+        powerContainer.position = CGPoint(x: powerX, y: midY)
         fanContainer.position = CGPoint(x: fanX, y: midY)
         overrideDotLayer.position = dotPos
         CATransaction.commit()
@@ -816,6 +847,18 @@ final class StatusBarContentView: NSView {
         }
         let tempStyle: StatusBarGlyphAtlas.DigitStyle = badge.temperature.count >= 5 ? .compact : .regular
         tempDigits.update(value: tempInt, style: tempStyle, suffix: .celsius, atlas: atlas, animated: allowAnim)
+
+        let showPower = !badge.paused && badge.showPowerWatts
+        if !hasRenderedInitial || lastShownPower != showPower {
+            animateSegment(powerContainer, visible: showPower, animated: allowAnim, scaleFrom: 0.90)
+        }
+        if showPower && (!lastShownPower || lastWatts != badge.powerWatts) {
+            let style: StatusBarGlyphAtlas.DigitStyle = (badge.powerWatts ?? 0) >= 1000 ? .compact : .regular
+            powerDigits.update(value: badge.powerWatts, style: style, suffix: .watts,
+                               atlas: atlas, animated: allowAnim && lastShownPower)
+            lastWatts = badge.powerWatts
+        }
+        lastShownPower = showPower
 
         // 4. Fan segment visibility + pure GPU rotation + rolling RPM
         let showFan = !badge.paused && badge.fanRPM != nil

@@ -1,14 +1,16 @@
 import AppKit
 
-/// Menu bar display options. Temperature is always visible; memory percentage
-/// and active fan RPM can each be toggled independently.
+/// Menu bar display options. Temperature is always visible; memory percentage,
+/// active fan RPM and whole-system watts can each be toggled independently.
 struct StatusBarPreferences: Equatable {
     static let showMemoryKey = "statusShowMemory"
     static let showFanRPMKey = "statusShowFanRPM"
+    static let showPowerWattsKey = "statusShowPowerWatts"
     static let legacyCompactKey = "compactStatus"
 
     var showMemory: Bool
     var showFanRPM: Bool
+    var showPowerWatts = false
 
     static func load(from defaults: UserDefaults = .standard) -> StatusBarPreferences {
         let showMemory: Bool
@@ -23,12 +25,14 @@ struct StatusBarPreferences: Equatable {
         } else {
             showFanRPM = true
         }
-        return StatusBarPreferences(showMemory: showMemory, showFanRPM: showFanRPM)
+        return StatusBarPreferences(showMemory: showMemory, showFanRPM: showFanRPM,
+                                    showPowerWatts: defaults.bool(forKey: showPowerWattsKey))
     }
 
     func save(to defaults: UserDefaults = .standard) {
         defaults.set(showMemory, forKey: Self.showMemoryKey)
         defaults.set(showFanRPM, forKey: Self.showFanRPMKey)
+        defaults.set(showPowerWatts, forKey: Self.showPowerWattsKey)
         defaults.set(!showMemory, forKey: Self.legacyCompactKey)
     }
 }
@@ -45,13 +49,18 @@ struct StatusBadge: Equatable {
     let showMemory: Bool
     let fanRPM: Int?
     let fanOverride: String?
+    static let powerWidth: CGFloat = 60
+    let showPowerWatts: Bool
+    let powerWatts: Int?
 
     init(system: SystemReading?,
          temperatures: Temperatures,
          paused: Bool,
          showMemory: Bool = true,
          fanRPM: Int? = nil,
-         fanOverride: String? = nil) {
+         fanOverride: String? = nil,
+         showPowerWatts: Bool = false,
+         powerWatts: Double? = nil) {
         used = system?.memory.map { Int(($0.fraction * 100).rounded()) }
         pressure = system?.pressure ?? .unknown
         let hotter = [temperatures.cpu, temperatures.gpu].compactMap { $0 }.filter(\.isFinite).max()
@@ -61,6 +70,12 @@ struct StatusBadge: Equatable {
         self.showMemory = showMemory
         self.fanRPM = (fanRPM ?? 0) > 0 ? fanRPM : nil
         self.fanOverride = fanOverride
+        self.showPowerWatts = showPowerWatts
+        if showPowerWatts, !paused, let powerWatts, powerWatts > 0, powerWatts <= 1000 {
+            self.powerWatts = Int(powerWatts.rounded())
+        } else {
+            self.powerWatts = nil
+        }
     }
 
     static func == (lhs: StatusBadge, rhs: StatusBadge) -> Bool {
@@ -71,6 +86,8 @@ struct StatusBadge: Equatable {
             && lhs.showMemory == rhs.showMemory
             && lhs.fanRPM == rhs.fanRPM
             && lhs.fanOverride == rhs.fanOverride
+            && lhs.showPowerWatts == rhs.showPowerWatts
+            && lhs.powerWatts == rhs.powerWatts
     }
 
     var width: CGFloat {
@@ -78,7 +95,7 @@ struct StatusBadge: Equatable {
         let memWidth: CGFloat = showMemory ? 58 : 0
         let tempWidth: CGFloat = 48
         let fanWidth: CGFloat = fanRPM != nil ? 56 : 0
-        return memWidth + tempWidth + fanWidth
+        return memWidth + tempWidth + fanWidth + (showPowerWatts ? Self.powerWidth : 0)
     }
 
     init(system: SystemReading?, temperatures: Temperatures, paused: Bool, compact: Bool, fanOverride: String? = nil) {
@@ -94,6 +111,9 @@ struct StatusBadge: Equatable {
             parts.append("压力\(pressure.caption)")
         }
         parts.append("温度 \(temperature)")
+        if showPowerWatts {
+            parts.append("整机功耗 " + (powerWatts.map { "\($0) W" } ?? "—"))
+        }
         if let fanOverride, let fanRPM {
             parts.append("风扇\(fanOverride) · \(fanRPM) RPM")
         } else if let fanOverride {
@@ -177,6 +197,18 @@ struct StatusBadge: Equatable {
             }
             draw(temperature, center: cursor + 31, size: temperature.count >= 5 ? 11 : 12.5)
             cursor += 48
+
+            if showPowerWatts {
+                drawDivider(at: cursor + 0.5)
+                if let bolt = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 11.5, weight: .semibold)) {
+                    let size = bolt.size
+                    bolt.draw(in: NSRect(x: cursor + 10 - size.width / 2, y: (21 - size.height) / 2,
+                                         width: size.width, height: size.height))
+                }
+                draw(powerWatts.map { "\($0)W" } ?? "—", center: cursor + 37, size: (powerWatts ?? 0) >= 1000 ? 11 : 12.5)
+                cursor += Self.powerWidth
+            }
 
             // Dynamic fan RPM segment (pops out only when spinning and enabled)
             if let fanRPM {

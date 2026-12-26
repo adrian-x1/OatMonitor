@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import FanCore
 
 struct SamplePoint {
     let date: Date
@@ -9,7 +10,9 @@ struct SamplePoint {
 
 private actor SummaryWorker {
     private let reader = SystemReader()
-    func reading() -> SystemReading { reader.read() }
+    func reading(power: (@Sendable ([String]) -> [String: Double])?) -> (SystemReading, Double?) {
+        (reader.read(), power?(["PSTR"])["PSTR"])
+    }
 }
 
 private actor SamplerWorker {
@@ -49,6 +52,15 @@ final class Monitor: ObservableObject {
     let thermal = ThermalFeed()
     let fans = FanController()
     let power = PowerFeed()
+    var readPowerKeys: @Sendable ([String]) -> [String: Double] = { SMCReadOnlyClient.read($0) }
+    private var backgroundWatts: Double?
+    var showPowerWatts = false {
+        didSet { if !showPowerWatts { backgroundWatts = nil } }
+    }
+    var statusWatts: Double? {
+        guard enabled, !paused, showPowerWatts else { return nil }
+        return power.demand == .off ? backgroundWatts : power.sample?.system
+    }
     private var powerPanel = false
     private var powerPopover = false
 
@@ -67,6 +79,7 @@ final class Monitor: ObservableObject {
     }
 
     private func syncPower() {
+        if !enabled || paused || powerPanel || visible { backgroundWatts = nil }
         if !enabled || paused { power.update(.off) }
         else if powerPanel || (powerPopover && windowVisible) { power.update(.detail) }
         else { power.update(visible ? .overview : .off) }
@@ -111,6 +124,10 @@ final class Monitor: ObservableObject {
     func start() {
         guard !enabled, !paused else { return }
         enabled = true
+        power.onSample = { [weak self] in
+            guard let self, showPowerWatts else { return }
+            onSummary?()
+        }
         syncPower()
         thermal.start()
         restartResources()
@@ -139,9 +156,11 @@ final class Monitor: ObservableObject {
                     guard !Task.isCancelled, let self else { return }
                     accept(result)
                 } else {
-                    let result = await summary.reading()
+                    let needsWatts = self?.showPowerWatts == true && self?.power.demand == .off
+                    let (result, watts) = await summary.reading(power: needsWatts ? self?.readPowerKeys : nil)
                     guard !Task.isCancelled, let self else { return }
                     system = result
+                    if showPowerWatts && power.demand == .off { backgroundWatts = watts }
                 }
                 self?.onSummary?()
                 // A single short initial interval gives the popover a rate
@@ -214,6 +233,7 @@ final class PowerFeed: ObservableObject {
     @Published private(set) var error: String?
     private(set) var demand: Demand = .off
     let modes = PowerModeController()
+    var onSample: (() -> Void)?
     private let worker = PowerWorker()
     private var loop: Task<Void, Never>?
     private var history = FlowHistory()
@@ -258,6 +278,7 @@ final class PowerFeed: ObservableObject {
             modes.refresh()
         }
         self.sample = sample
+        onSample?()
         if self.charge != charge { self.charge = charge }
     }
 
