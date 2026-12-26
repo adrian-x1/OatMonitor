@@ -2,6 +2,7 @@
 """Sample one or more already-running macOS processes. No launches or settings changes."""
 import argparse
 import json
+import math
 import platform
 import statistics
 import subprocess
@@ -54,11 +55,15 @@ def main():
     parser.add_argument("--warmup", type=int, default=30)
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--max-cpu-ms-s", type=float,
+                        help="fail if any process exceeds this median CPU time per second")
     args = parser.parse_args()
     if args.seconds < 1 or args.runs < 1 or args.warmup < 0 or min(args.pids) < 1:
         parser.error("positive PIDs, seconds and runs required, warmup must be nonnegative")
     if len(set(args.pids)) != len(args.pids):
         parser.error("duplicate PID")
+    if args.max_cpu_ms_s is not None and (not math.isfinite(args.max_cpu_ms_s) or args.max_cpu_ms_s < 0):
+        parser.error("CPU budget must be finite and nonnegative")
     with tempfile.TemporaryDirectory() as folder:
         binary = Path(folder) / "counters"
         source = Path(__file__).with_name("energy-counters.c")
@@ -82,6 +87,11 @@ def main():
     json.dump(dict(system=platform.platform(), settings=vars(args), results=results),
               sys.stdout, ensure_ascii=False, indent=2)
     print()
+    if args.max_cpu_ms_s is not None:
+        over = [str(pid) for pid, data in results.items()
+                if data["stats"]["cpu_ms_s"]["median"] > args.max_cpu_ms_s]
+        if over:
+            sys.exit(f"CPU budget exceeded ({args.max_cpu_ms_s} ms/s): " + ", ".join(over))
 
 
 if __name__ == "__main__":
