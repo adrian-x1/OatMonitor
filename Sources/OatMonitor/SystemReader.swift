@@ -23,6 +23,13 @@ struct MemoryReading {
     var fraction: Double { total == 0 ? 0 : Double(used) / Double(total) }
     var available: UInt64 { total - used }
 
+    // Keep the legend and bar consistent if the sampled counters exceed RAM.
+    var breakdown: (app: UInt64, wired: UInt64, compressed: UInt64) {
+        let fixed = min(wired, used)
+        let packed = min(compressed, used - fixed)
+        return (used - fixed - packed, fixed, packed)
+    }
+
     init(total: UInt64, pages: vm_statistics64, pageSize: UInt64) {
         self.total = total
         compressed = UInt64(pages.compressor_page_count) * pageSize

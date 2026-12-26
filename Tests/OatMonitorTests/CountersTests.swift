@@ -31,6 +31,23 @@ final class CountersTests: XCTestCase {
         XCTAssertEqual(MemoryReading(total: 400, pages: vm, pageSize: 100).available, 0)
     }
 
+    func testMemorySegmentsAccountForUsedBytesWhenCountersOverlap() {
+        var vm = vm_statistics64()
+        vm.internal_page_count = 10
+        vm.wire_count = 3
+        vm.compressor_page_count = 2
+        for total: UInt64 in [0, 250, 400, 1500, 2400] {
+            let memory = MemoryReading(total: total, pages: vm, pageSize: 100)
+            let parts = memory.breakdown
+            XCTAssertEqual(parts.app + parts.wired + parts.compressed, memory.used)
+            if total == 2400 {
+                XCTAssertEqual(parts.app, 1000)
+                XCTAssertEqual(parts.wired, 300)
+                XCTAssertEqual(parts.compressed, 200)
+            }
+        }
+    }
+
     func testGPUTracksEachClientBeforeSummingAndSurvivesPIDReuse() {
         let reader = GPUReader()
         typealias Client = GPUReader.Client

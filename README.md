@@ -81,4 +81,4 @@ open "dist/糯米监视器.app"
 
 菜单栏的窗口与关闭行为参考了 [Stats](https://github.com/exelban/stats/blob/master/Kit/module/popup.swift)、[Ice](https://github.com/jordanbaird/Ice/blob/main/Ice/MenuBar/Search/MenuBarSearchPanel.swift) 和 [AppKit 事件监视指南](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/MonitoringEvents/MonitoringEvents.html)。登录项通过系统的 `SMAppService.mainApp` 管理，参考 [LaunchAtLogin-Modern](https://github.com/sindresorhus/LaunchAtLogin-Modern)。
 
-[小兔插画与生成提示词](Artwork/README.md) 随源码保留。科技主题的芯片、刻度和图表由代码静态绘制。
+[小兔插画与生成提示词](Artwork/README.md) 随源码保留。奶油主题保留小兔插画，科技主题的统一内存卡片用分段条展示应用内存、固定内存和已压缩内存，剩余部分表示可用容量。

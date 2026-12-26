@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct Overview: View {
+    @Environment(\.colorScheme) private var scheme
     let report: Report
     let history: [SamplePoint]
     let thermal: ThermalFeed
@@ -8,7 +9,12 @@ struct Overview: View {
         GeometryReader { geo in
             let small = (geo.size.width - 28) * 0.245
             HStack(spacing: 14) {
-                MemoryCard(system: report.snapshot.system)
+                if scheme == .dark {
+                    MemorySummary(system: report.snapshot.system, compact: false)
+                        .panel(tint: Palette.rose)
+                } else {
+                    CreamMemoryCard(system: report.snapshot.system)
+                }
                 ProcessorCard(report: report, resource: .cpu, history: history, thermal: thermal)
                     .frame(width: small)
                 ProcessorCard(report: report, resource: .gpu, history: history, thermal: thermal)
@@ -19,8 +25,7 @@ struct Overview: View {
     }
 }
 
-private struct MemoryCard: View {
-    @Environment(\.colorScheme) private var scheme
+private struct CreamMemoryCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let system: SystemReading
     var memory: MemoryReading? { system.memory }
@@ -60,16 +65,10 @@ private struct MemoryCard: View {
                         .help("包含可回收的缓存，实际可用量会随系统调度变化")
                 }.fixedSize()
                 Spacer(minLength: 4)
-                Group {
-                    if scheme == .dark {
-                        Chip()
-                    } else {
-                        Image(nsImage: Art.bunny)
-                            .resizable().interpolation(.high).scaledToFit()
-                    }
-                }
-                .frame(maxWidth: 188, maxHeight: 112)
-                .accessibilityHidden(true)
+                Image(nsImage: Art.bunny)
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(maxWidth: 188, maxHeight: 112)
+                    .accessibilityHidden(true)
             }.frame(height: 108)
             Spacer(minLength: 5)
             SegmentedMemoryBar(memory: memory)

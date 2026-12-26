@@ -195,7 +195,11 @@ struct MenuPanel: View {
 
     @ViewBuilder private var overview: some View {
         ResourceCard(kind: .memory, selected: resource == .memory, action: { selectResource(.memory) }) {
-            memory
+            if tech {
+                MemorySummary(system: model.system, compact: true)
+            } else {
+                creamMemory
+            }
         }
         HStack(spacing: 10) {
             ResourceCard(kind: .cpu, selected: resource == .cpu, action: { selectResource(.cpu) }) {
@@ -225,7 +229,7 @@ struct MenuPanel: View {
         .animation(reduceMotion ? nil : Motion.snappy, value: selection?.app.id)
     }
 
-    private var memory: some View {
+    private var creamMemory: some View {
         let memory = model.system?.memory
         let pressure = model.system?.pressure ?? .unknown
         let usedGB = memory.map { Double($0.used) / gigabyte }
@@ -261,12 +265,10 @@ struct MenuPanel: View {
                 }.frame(height: 6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Group {
-                if tech { Chip() }
-                else { Image(nsImage: Art.bunny).resizable().interpolation(.high).scaledToFit() }
-            }
-            .frame(width: 127, height: 84)
-            .accessibilityHidden(true)
+            Image(nsImage: Art.bunny)
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width: 127, height: 84)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
         .frame(height: 100)
