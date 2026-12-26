@@ -1,14 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// AppKit owns the single status item. Closing either presentation never
+/// AppKit owns the single status item. Closing the panel never
 /// destroys the sampling model or creates a second copy of it on reopen.
 @MainActor
-final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class MonitorHost: NSObject, NSApplicationDelegate {
     let model = Monitor()
     private let login = LoginItem()
     private(set) var item: NSStatusItem?
-    private(set) var window: NSWindow?
     private(set) var panel: StatusPanel?
     private var toggleGuard = PanelToggleGuard()
     private var lastBadge: StatusBadge?
@@ -60,7 +59,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
             statusBarView = contentView
             lastBadge = initialBadge
         }
-        model.onPin = { [weak self] pinned in self?.window?.level = pinned ? .floating : .normal }
         model.onSummary = { [weak self] in self?.updateStatus() }
         // Multi-display snapshots use the summary tick for all readings.
         // Keep immediate thermal alerts and user actions on their own paths.
@@ -89,9 +87,7 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateStatus()
         model.start()
         syncFanStatusMonitoring()
-        if CommandLine.arguments.contains("--window") {
-            showWindow()
-        } else if CommandLine.arguments.contains("--panel") {
+        if CommandLine.arguments.contains("--panel") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.togglePanel() }
         }
     }
@@ -99,7 +95,11 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showWindow()
+        if let panel {
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            presentPanel(at: nil)
+        }
         return false
     }
 
@@ -245,7 +245,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
               let frame = PanelPlacement.resolve(button: anchor, click: click, size: MenuPanel.size) else { return }
         let keys = PanelKeyCoordinator()
         let view = MenuPanel(model: model, keyCoordinator: keys,
-                             expand: { [weak self] in self?.showWindow() },
                              more: { [weak self] anchor in self?.showPanelMenu(from: anchor) },
                              dismiss: { [weak self] in self?.panel?.dismiss(animated: true) },
                              appearanceChanged: { [weak self] dark in self?.applyAppearance(dark) })
@@ -288,73 +287,12 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func applyAppearance(_ dark: Bool) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window?.appearance = appearance
         panel?.appearance = appearance
     }
 
-    @objc func showWindow() {
-        if window == nil {
-            let rect = NSRect(x: 0, y: 0, width: 946, height: 633)
-            let main = NSWindow(contentRect: rect,
-                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                backing: .buffered, defer: false)
-            main.isReleasedWhenClosed = false
-            main.isRestorable = false
-            main.title = "糯米监视器"
-            main.identifier = .init("nuomi")
-            main.titlebarAppearsTransparent = true
-            main.titleVisibility = .hidden
-            main.isOpaque = false
-            main.backgroundColor = .clear
-            main.hasShadow = true
-            main.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            main.level = model.pinned ? .floating : .normal
-            let root = DashboardHost(model: model) { [weak self] in self?.applyAppearance($0) }
-            let content = NSHostingView(rootView: root)
-            content.sizingOptions = []
-            main.contentView = content
-            main.minSize = .init(width: 848, height: 610)
-            main.maxSize = .init(width: 1280, height: 750)
-            main.setContentSize(rect.size)
-            main.center()
-            main.setFrameAutosaveName("NuomiDashboard")
-            main.delegate = self
-            window = main
-        }
-        guard let window else { return }
-        model.visibilityChanged(true)
-        panel?.close()
-        NSApp.setActivationPolicy(.regular)
-        NSApp.unhide(nil)
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        guard let win = notification.object as? NSWindow, win === window else { return }
-        win.delegate = nil
-        window = nil
-        model.powerPopoverChanged(false)
-        model.visibilityChanged(false)
-        NSApp.setActivationPolicy(.accessory)
-    }
-
-    func windowDidChangeOcclusionState(_ notification: Notification) { syncVisibility() }
-    func windowDidMiniaturize(_ notification: Notification) { model.visibilityChanged(false) }
-    func windowDidDeminiaturize(_ notification: Notification) { syncVisibility() }
     func applicationDidHide(_ notification: Notification) {
         panel?.close()
-        model.visibilityChanged(false)
     }
-    func applicationDidUnhide(_ notification: Notification) { syncVisibility() }
-
-    private func syncVisibility() {
-        guard let window else { return }
-        model.visibilityChanged(!NSApp.isHidden && !window.isMiniaturized && window.occlusionState.contains(.visible))
-    }
-
-    @objc private func togglePin() { model.pinned.toggle() }
 
     @objc private func toggleStatusMemory() {
         statusPrefs.showMemory.toggle()
@@ -435,7 +373,6 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "").target = self
         let statusBarRoot = menu.addItem(withTitle: "菜单栏显示", action: nil, keyEquivalent: "")
         let statusSubmenu = NSMenu(title: "菜单栏显示")
         let tempItem = statusSubmenu.addItem(withTitle: "温度（常驻）", action: nil, keyEquivalent: "")
@@ -488,22 +425,8 @@ final class MonitorHost: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "退出糯米监视器", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let windows = NSMenu(title: "窗口")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windows
-        windows.addItem(withTitle: "打开主窗口", action: #selector(showWindow), keyEquivalent: "1").target = self
-        windows.addItem(withTitle: "切换置顶", action: #selector(togglePin), keyEquivalent: "T").target = self
-        windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windows
-    }
-}
-
-private struct DashboardHost: View {
-    @ObservedObject var model: Monitor
-    let appearanceChanged: (Bool) -> Void
-    @AppStorage("tech") private var tech = false
-    var body: some View {
-        Dashboard(model: model, tech: $tech)
-            .environment(\.colorScheme, tech ? .dark : .light)
-            .onChange(of: tech) { _, value in appearanceChanged(value) }
     }
 }

@@ -23,12 +23,12 @@ final class MonitoringTests: XCTestCase {
     func testOcclusionAndSleepAreIndependent() async throws {
         let monitor = Monitor()
         defer { monitor.stop() }
-        monitor.visibilityChanged(false)
+        monitor.panelVisibilityChanged(false)
         monitor.start()
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(monitor.report)
         monitor.stop()
-        monitor.visibilityChanged(true)
+        monitor.panelVisibilityChanged(true)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(monitor.report)
         monitor.start()
@@ -36,7 +36,7 @@ final class MonitoringTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertNotNil(monitor.report)
-        monitor.visibilityChanged(false)
+        monitor.panelVisibilityChanged(false)
         XCTAssertFalse(monitor.visible)
         XCTAssertEqual(monitor.interval, 2)
     }

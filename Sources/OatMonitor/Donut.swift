@@ -1,5 +1,45 @@
 import SwiftUI
 
+extension Ranking {
+    var shares: [Double] {
+        let sum = items.reduce(0.0) { $0 + $1.value }
+        return items.map { sum > 0 ? 100 * $0.value / sum : 0 }
+    }
+
+    var chartTitle: String {
+        switch resource {
+        case .memory: "内存足迹分布"
+        case .cpu: "CPU 负载分布"
+        case .gpu: "GPU 时间占比"
+        }
+    }
+
+    func sectorColors(indices: [String: Int], tech: Bool) -> [Color] {
+        let hues: [UInt32] = tech
+            ? [0x39E5FF, 0xBF85FF, 0x6489FF, 0x3BEBB5, 0xFFBA61, 0xFF7298, 0xE3EE76, 0x64BEE9,
+               0xD7A7FB, 0x43B295, 0xFF926A, 0x81A7F9, 0xF25FCE, 0x9CC377, 0xB6DEFA]
+            : [0xF5829E, 0xAC94E2, 0xFCAB61, 0x6DC4AE, 0x7DABEB, 0xD96BB5, 0xD3BB5E, 0x88BC65,
+               0x557BB9, 0xBF7971, 0x81CBDD, 0xE098CC, 0xCEC166, 0x65A182, 0xE38562]
+        return items.map { item in
+            guard let i = indices[item.id], item.app != nil else {
+                return tech ? Color(0x4A6283) : Color(0xD9CBBE)
+            }
+            return Color(hues[i % hues.count])
+        }
+    }
+}
+
+extension Report {
+    // A process keeps the same hue across all three wheels in a single sample.
+    var colorIndices: [String: Int] {
+        var slots: [String: Int] = [:]
+        for item in memory.leaders + cpu.leaders + gpu.leaders where slots[item.id] == nil {
+            slots[item.id] = slots.count
+        }
+        return slots
+    }
+}
+
 /// The first sector starts at twelve o'clock. The center is left clear for the readout.
 struct Donut: View {
     let weights: [Double]

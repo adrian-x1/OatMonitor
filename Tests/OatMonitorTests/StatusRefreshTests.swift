@@ -74,7 +74,6 @@ final class StatusRefreshTests: XCTestCase {
                 if let animationView { XCTAssertEqual(current, animationView) }
                 animationView = current
             }
-            XCTAssertNil(host.window)
             XCTAssertNil(host.panel)
             XCTAssertNil(host.model.report)
         }

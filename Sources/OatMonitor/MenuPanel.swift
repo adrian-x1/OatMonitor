@@ -5,7 +5,6 @@ struct MenuPanel: View {
     static let cornerRadius: CGFloat = 28
     @ObservedObject var model: Monitor
     let keyCoordinator: PanelKeyCoordinator
-    let expand: () -> Void
     let more: (NSView?) -> Void
     let dismiss: () -> Void
     let appearanceChanged: (Bool) -> Void
@@ -205,9 +204,6 @@ struct MenuPanel: View {
             IconButton(symbol: tech ? "sun.max.fill" : "moon.stars.fill", label: tech ? "奶油主题（T）" : "科技主题（T）") {
                 Haptics.tap()
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tech.toggle() }
-            }
-            if !showsFans {
-                IconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "打开主窗口", action: expand)
             }
             IconButton(symbol: "ellipsis.circle", label: "更多选项与退出", size: 16) {
                 more(moreAnchor.view)

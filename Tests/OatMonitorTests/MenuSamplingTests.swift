@@ -32,7 +32,6 @@ final class MenuSamplingTests: XCTestCase {
         let model = Monitor()
         model.start()
         defer { model.stop() }
-        model.visibilityChanged(true)
         model.panelVisibilityChanged(true)
         XCTAssertEqual(model.power.demand, .overview)
         model.powerPanelChanged(true)
@@ -44,15 +43,13 @@ final class MenuSamplingTests: XCTestCase {
         XCTAssertNil(model.power.flow)
         model.start()
         XCTAssertEqual(model.power.demand, .detail)
+        model.panelVisibilityChanged(true)
         model.powerPanelChanged(false)
         XCTAssertTrue(model.scansProcesses)
-        model.powerPopoverChanged(true)
-        XCTAssertFalse(model.scansProcesses)
-        XCTAssertEqual(model.power.demand, .detail)
-        model.visibilityChanged(false)
+        XCTAssertEqual(model.power.demand, .overview)
+        model.panelVisibilityChanged(false)
         XCTAssertEqual(model.power.demand, .off)
         XCTAssertNil(model.power.sample)
-        model.powerPopoverChanged(false)
     }
 
     @MainActor
@@ -83,7 +80,7 @@ final class MenuSamplingTests: XCTestCase {
     }
 
     @MainActor
-    func testOnlySummariesWhenNeitherSurfaceIsVisible() async throws {
+    func testOnlySummariesWhenPanelIsClosed() async throws {
         let model = Monitor()
         model.start()
         defer { model.stop() }
@@ -94,16 +91,11 @@ final class MenuSamplingTests: XCTestCase {
         model.panelVisibilityChanged(true)
         for _ in 0..<50 where model.report == nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNotNil(model.report)
-        model.visibilityChanged(true)
         model.panelVisibilityChanged(false)
-        XCTAssertTrue(model.visible)
-        XCTAssertNotNil(model.report)
-        model.visibilityChanged(false)
         XCTAssertFalse(model.visible)
         XCTAssertNil(model.report)
         XCTAssertTrue(model.targets.isEmpty)
         model.panelVisibilityChanged(true)
-        model.visibilityChanged(false)
         XCTAssertTrue(model.visible)
     }
 

@@ -36,17 +36,12 @@ final class Monitor: ObservableObject {
     }
     private(set) var history: [SamplePoint] = []
     private(set) var targets: [String: NSRunningApplication] = [:]
-    @Published var pinned = false {
-        didSet { onPin?(pinned) }
-    }
     private(set) var system: SystemReading?
     var onSummary: (() -> Void)?
-    var onPin: ((Bool) -> Void)?
-    private var windowVisible = false
     private var panelVisible = false
     private var enabled = false
-    var visible: Bool { windowVisible || panelVisible }
-    var scansProcesses: Bool { visible && !powerPanel && !(powerPopover && windowVisible) }
+    var visible: Bool { panelVisible }
+    var scansProcesses: Bool { panelVisible && !powerPanel }
     let interval = 2
     let thermal = ThermalFeed()
     let fans = FanController()
@@ -61,7 +56,6 @@ final class Monitor: ObservableObject {
         return power.demand == .off ? backgroundWatts : power.sample?.system
     }
     private var powerPanel = false
-    private var powerPopover = false
 
     func powerPanelChanged(_ open: Bool) {
         let before = scansProcesses
@@ -70,28 +64,14 @@ final class Monitor: ObservableObject {
         syncPower()
     }
 
-    func powerPopoverChanged(_ open: Bool) {
-        let before = scansProcesses
-        powerPopover = open
-        if before != scansProcesses { restartResources() }
-        syncPower()
-    }
-
     private func syncPower() {
-        if !enabled || powerPanel || visible { backgroundWatts = nil }
+        if !enabled || powerPanel || panelVisible { backgroundWatts = nil }
         if !enabled { power.update(.off) }
-        else if powerPanel || (powerPopover && windowVisible) { power.update(.detail) }
-        else { power.update(visible ? .overview : .off) }
+        else if powerPanel { power.update(.detail) }
+        else { power.update(panelVisible ? .overview : .off) }
     }
 
     private var loop: Task<Void, Never>?
-
-    func visibilityChanged(_ visible: Bool) {
-        let before = scansProcesses
-        windowVisible = visible
-        if before != scansProcesses { restartResources() }
-        syncPower()
-    }
 
     func panelVisibilityChanged(_ visible: Bool) {
         let before = scansProcesses
@@ -126,12 +106,9 @@ final class Monitor: ObservableObject {
     private func restartResources() {
         loop?.cancel()
         guard enabled else { return }
-        // Keep the dashboard behind its popover stable while process sampling is suspended.
-        if !windowVisible || scansProcesses {
-            history.removeAll(keepingCapacity: true)
-            targets.removeAll()
-            report = nil
-        }
+        history.removeAll(keepingCapacity: true)
+        targets.removeAll()
+        report = nil
         loop = Task { [weak self, visible = scansProcesses, interval] in
             let clock = ContinuousClock()
             var next = clock.now
