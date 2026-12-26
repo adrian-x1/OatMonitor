@@ -1,0 +1,55 @@
+name: 问题反馈 (Bug Report)
+description: 反馈程序崩溃、读数异常、风扇/电源行为或界面问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 清晰简洁地说明遇到了什么问题。
+      placeholder: 例如：展开面板后电源详情页高度未对齐……
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 糯米监视器版本
+      placeholder: 例如：v1.5 (Build 7) 或源码提交哈希
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本与机型
+      description: 请填写芯片与机型标识（可在终端运行 `sysctl -n hw.model` 获取），涉及温度或风扇问题时尤为重要。
+      placeholder: 例如：macOS 26.4 / Apple M5 Pro (Mac17,9)
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 点击菜单栏图标打开面板
+        2. 切换到……
+        3. 观察到……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为与实际行为
+      placeholder: 描述你预期发生的结果，以及实际发生的情况。
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 补充信息 / 截图 / `--sample` 输出（可选）
+      description: 如方便，可附带截图或 `swift run OatMonitor --sample` 的脱敏输出。

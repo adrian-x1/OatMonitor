@@ -1,4 +1,30 @@
+# macOS
 .DS_Store
+**/.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Swift / Xcode
 .build/
 .swiftpm/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+
+# Build & Release Artifacts
 dist/
+
+# Python QA / Benchmark Caches
+__pycache__/
+*.py[cod]
+
+# Editors & Local Environment
+.vscode/
+.idea/
+*.swp
+*.swo
+.env
+.env.*

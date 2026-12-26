@@ -1,0 +1,27 @@
+name: 功能建议 / 机型适配 (Feature Request)
+description: 提出新功能建议，或申请适配新的 Apple Silicon 机型温区/风扇键位
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 背景与需求
+      description: 说明希望解决的使用场景，或希望适配的 Mac 机型。
+      placeholder: 例如：希望在 MacBook Air M4 上支持温度读取……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 描述你期望的交互方式、展示效果或行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 参考资料或补充（可选）
+      description: 如有参考开源项目、SMC 键位实测数据或界面草图，欢迎贴在这里。
